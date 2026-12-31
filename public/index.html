@@ -53,19 +53,22 @@
     <section class="login-form">
       <span class="test">테스트 환경</span>
       <h1>매장 로그인</h1>
+      <p id="shared" hidden>비밀번호 없이 입장할 수 있습니다. 링크를 연 누구나 사대를 제어하고 경기 기록을 볼 수 있습니다.</p>
       <div class="tabs" aria-label="로그인 유형">
-        <button data-role="manager"><svg class="ico"><use href="/icons.svg#store"/></svg>관리자 · 직원</button>
+        <button data-role="manager"><svg class="ico"><use href="/icons.svg#store"/></svg><span>관리자 · 직원</span></button>
+        <button data-role="staff" hidden><svg class="ico"><use href="/icons.svg#users"/></svg>직원</button>
         <button data-role="lane"><svg class="ico"><use href="/icons.svg#monitor"/></svg>사대 기기</button>
       </div>
-      <form id="signin">
+      <form id="signin" method="post">
         <label>매장 코드<input name="store" value="sinchon" required maxlength="32" autocapitalize="none" spellcheck="false"></label>
         <label>아이디<input name="name" value="owner" required maxlength="32" autocomplete="username" autocapitalize="none"></label>
-        <label hidden>사대 번호<input name="lane" type="number" min="1" max="64" inputmode="numeric" required value="1"></label>
-        <label>비밀번호<span class="password"><input type="password" name="password" placeholder="비밀번호를 입력하세요" required maxlength="128" autocomplete="current-password"><button type="button" aria-label="비밀번호 표시" id="reveal"></button></span></label>
+        <label hidden><span id="lane-label">사대 번호</span><input name="lane" type="number" min="1" max="64" inputmode="numeric" required value="1"></label>
+        <label id="password-field">비밀번호<span class="password"><input type="password" name="password" placeholder="비밀번호를 입력하세요" required maxlength="128" autocomplete="current-password"><button type="button" aria-label="비밀번호 표시" id="reveal"></button></span></label>
         <p class="error" role="alert"></p>
         <button type="submit" class="primary">로그인</button>
       </form>
       <button id="return-device" hidden>최근 연결한 사대 열기</button>
+      <button id="mode" hidden></button>
       <button id="switch"></button>
     </section>
   </main>

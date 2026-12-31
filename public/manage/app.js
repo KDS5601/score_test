@@ -11,8 +11,12 @@ const sections =
         ...(owner
           ? {
               games: ['게임 관리', 'gamepad-2', games],
-              ads: ['광고 관리', 'images', ads],
-              staff: ['직원 관리', 'users', staff],
+              ...(me.demo
+                ? {}
+                : {
+                    ads: ['광고 관리', 'images', ads],
+                    staff: ['직원 관리', 'users', staff],
+                  }),
               settings: ['매장 설정', 'settings-2', settings],
             }
           : {}),
@@ -20,7 +24,12 @@ const sections =
 const store = me.branch || '본사';
 $('#store').innerHTML = icon('store') + esc(store);
 $('#branch').innerHTML =
-  icon('store') + '<div>' + esc(store) + '<small>' + esc(me.store || '중앙 관리') + '</small></div>';
+  icon('store') +
+  '<div>' +
+  esc(store) +
+  '<small>' +
+  esc(me.demo ? '비밀번호 없이 접속 중' : me.store || '중앙 관리') +
+  '</small></div>';
 $('#account').innerHTML = icon('circle-user-round') + esc(me.role === 'staff' ? me.name : names[me.role]);
 $('#logout').onclick = () => RH.logout().catch(failure);
 $('nav').innerHTML = Object.entries(sections)

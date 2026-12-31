@@ -169,15 +169,21 @@ export function settings() {
     <h2>점수판 기본값</h2><p>대기 중인 사대에 적용합니다. 진행 중인 경기는 종료 후 적용됩니다.</p>
     <div class="two">${select('mode', '경기 방식', { 3: '미니', 6: '정규', ranking: '랭킹' }, s.mode)}
     ${select('language', '시작 언어', languages, s.language)}</div>
-    <hr><h2>대기 화면</h2>${check('ads', '등록한 광고 표시', s.ads)}
+    ${
+      me.demo
+        ? '<p>광고 관리와 원격 카메라는 기존 계정으로 로그인한 매장에서만 사용할 수 있습니다.</p>'
+        : `<hr><h2>대기 화면</h2>${check('ads', '등록한 광고 표시', s.ads)}
     ${input('seconds', '광고 전환 간격 (초)', 'number', s.seconds, 'min="5" max="600" required')}
     <hr><h2>과녁 카메라</h2>${check('camera', '관리자의 원격 영상 확인 허용', s.camera)}
-    <p>사대의 카메라 권한이 필요합니다. 공유 중인 사대에 표시되며 소리와 영상은 서버에 저장되지 않습니다.</p>
+    <p>사대의 카메라 권한이 필요합니다. 공유 중인 사대에 표시되며 소리와 영상은 서버에 저장되지 않습니다.</p>`
+    }
     <button type="submit" class="primary">설정 저장</button></form>`;
   box.querySelector('form').onsubmit = async (e) => {
     e.preventDefault();
     const f = formData(e.target);
-    const settings = { ...f, ads: !!f.ads, camera: !!f.camera, seconds: +f.seconds };
+    const settings = me.demo
+      ? { ...s, ...f, camera: false }
+      : { ...f, ads: !!f.ads, camera: !!f.camera, seconds: +f.seconds };
     try {
       await api('settings', settings);
       me.settings = settings;

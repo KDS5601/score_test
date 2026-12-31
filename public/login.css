@@ -8,6 +8,11 @@
 main{display:grid;place-items:center;padding:48px 28px}
 .login-form{width:min(100%,395px)}
 h1{margin:16px 0 28px;font-size:34px}
+#shared{font-size:15px;line-height:1.6;margin:-10px 0 24px}
+.demo .tabs{margin-bottom:16px}
+.demo .tabs button{padding:0 9px}
+.demo .tabs .ico{width:17px;height:17px}
+.demo #signin .primary{margin-top:0}
 .tabs{margin-bottom:27px}
 .tabs button{height:44px}
 form{display:grid;gap:20px}
@@ -16,8 +21,9 @@ form{display:grid;gap:20px}
 #signin [name=password]{padding-right:50px}
 #reveal{position:absolute;right:5px;top:5px;background:transparent;border:none;color:var(--sub);width:40px}
 #signin .primary{height:53px;font-size:17px;gap:10px;margin-top:8px}
-#switch,#return-device{display:flex;border:0;color:var(--sub);background:transparent;font-weight:550;margin:18px auto 0;font-size:14px}
-#switch:hover,#return-device{color:var(--green)}
+#switch,#return-device,#mode{display:flex;border:0;color:var(--sub);background:transparent;font-weight:550;margin:18px auto 0;font-size:14px}
+#switch:hover,#return-device,#mode:hover{color:var(--green)}
+#mode:not([hidden]) + #switch{margin-top:0}
 #switch .ico{width:16px}
 @media(max-width:800px){
   .login{grid-template-columns:1fr;grid-template-rows:clamp(106px,17svh,160px) 1fr}
@@ -30,3 +36,4 @@ form{display:grid;gap:20px}
   form{gap:16px}
   .tabs button{padding:0 9px;font-size:14px}
 }
+@media(max-width:430px){.demo .tabs .ico{display:none}.demo .tabs button{padding:0 5px}}

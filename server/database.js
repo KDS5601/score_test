@@ -1,4 +1,4 @@
-import { check, code, label, defaults, examples } from './shared.js';
+import { check, code, label, defaults, examples, demoSeed } from './shared.js';
 import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
@@ -100,5 +100,7 @@ export async function database(dir) {
     }
     await addStore({ id: 'sinchon', name: '신촌점', lanes: 6, ownerPassword, lanePassword }, await hash(master));
   }
-  return { db, run, get, all, atomic, hash, addStore };
+  const demoEnabled = process.env.PUBLIC_DEMO === '1';
+  if (demoEnabled) atomic(() => demoSeed().forEach((args) => run(...args)));
+  return { db, run, get, all, atomic, hash, addStore, demoEnabled };
 }

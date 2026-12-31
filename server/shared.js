@@ -30,6 +30,47 @@ export const examples = [
 }));
 export const defaults = { mode: '6', language: 'ko', ads: true, seconds: 45, camera: false };
 
+// The @ prefix is outside the store codes accepted by code(). Demo accounts
+// have no password verifier and can only be selected through the demo route.
+export const demoStore = '@demo';
+const demoLanes = 6;
+const demoRoles = ['owner', 'staff', 'lane'];
+
+export function demoSeed() {
+  return [
+    [
+      'INSERT OR IGNORE INTO stores(id,name,lanes,settings,library) VALUES(?,?,?,?,?)',
+      demoStore,
+      '공개 테스트 매장',
+      demoLanes,
+      JSON.stringify(defaults),
+      JSON.stringify({ revision: 1, games: examples }),
+    ],
+    ...demoRoles.map((role) => ['INSERT OR IGNORE INTO accounts VALUES(?,?,?,?)', demoStore, role, role, '']),
+  ];
+}
+
+export function demoLogin(enabled, { role, lane, store } = {}) {
+  check(enabled, '공개 테스트가 종료되었습니다.', 403);
+  check(demoRoles.includes(role) && store === undefined, '테스트 역할을 선택하세요.');
+  if (role === 'lane') check(Number.isInteger(lane) && lane >= 1 && lane <= demoLanes, '사대 번호를 확인하세요.');
+  return { name: role, lane: role === 'lane' ? lane : 0 };
+}
+
+export function loginPage(html, enabled) {
+  return enabled
+    ? html.replace('<body class="login">', `<body class="login" data-demo-lanes="${demoLanes}">`)
+    : html;
+}
+
+export function checkDemoWrite(path, body) {
+  check(
+    !['account', 'ads', 'order'].includes(path) && !(path === 'settings' && body?.camera),
+    '공개 테스트 매장에서는 사용할 수 없는 기능입니다.',
+    403
+  );
+}
+
 function preset(game) {
   const { name, description, shots, ends, scope, seconds, high, decimal } = game;
   check(
