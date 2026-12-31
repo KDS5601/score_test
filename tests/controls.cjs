@@ -1,0 +1,197 @@
+// Browser integration test with an isolated store, server, database and synthetic camera.
+const { chromium } = require('playwright-core');
+const { randomUUID } = require('node:crypto');
+const fs = require('node:fs');
+const path = require('node:path');
+const os = require('node:os');
+const assert = require('node:assert/strict');
+
+(async () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'robin-browser-'));
+  const password = randomUUID();
+  process.env.MASTER_PASSWORD = randomUUID();
+  process.env.OWNER_PASSWORD = password;
+  process.env.LANE_PASSWORD = randomUUID();
+  delete process.env.PUBLIC_ORIGIN;
+  const { createApp } = await import('../server/index.js');
+  const app = await createApp(tmp);
+  await new Promise((resolve) => app.server.listen(0, '127.0.0.1', resolve));
+  const url = 'http://127.0.0.1:' + app.server.address().port;
+  let browser;
+  const errors = [];
+  try {
+    browser = await chromium.launch({
+      executablePath:
+        process.env.CHROME_PATH ||
+        (fs.existsSync('/usr/bin/chromium') ? '/usr/bin/chromium' : chromium.executablePath()),
+      args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'],
+    });
+    async function visit(lane, mobile = false) {
+      const ctx = await browser.newContext({
+        viewport: mobile ? { width: 390, height: 844 } : { width: 1366, height: 768 },
+      });
+      ctx.setDefaultTimeout(9000);
+      const p = await ctx.newPage();
+      p.on('pageerror', (e) => errors.push(e.message));
+      await p.goto(url);
+      if (lane) {
+        await p.click('[data-role=lane]');
+        await p.fill('[name=lane]', String(lane));
+      }
+      await p.fill('[name=password]', lane ? process.env.LANE_PASSWORD : password);
+      await p.click('button[type=submit]');
+      await p.waitForSelector(lane ? '#station-label:not(.down)' : '#connection.online');
+      return p;
+    }
+    const desk = await visit();
+    await desk.click('[href="#settings"]');
+    await desk.check('[name=camera]');
+    await desk.click('#settings button');
+    await desk.waitForSelector('#toast:not([hidden])');
+    await desk.click('[href="#dashboard"]');
+    const phone = await visit(0, true);
+    const a = await visit(1);
+    const b = await visit(2);
+    const wait = (p, n, s) => p.waitForSelector('#lane-' + n + '.' + s);
+    const click = (p, n, action) => p.click((n ? '#lane-' + n : '') + ' [data-action="' + action + '"]');
+    const ok = async (p) => {
+      await p.click('#modal [type=submit]');
+      await p.waitForFunction(
+        () => !document.querySelector('dialog').open || !!document.querySelector('.error').textContent
+      );
+      assert.equal(await p.innerText('.error'), '');
+    };
+    await wait(desk, 1, 'idle');
+    await desk.click('[href="#ads"]');
+    await click(desk, 0, 'add');
+    await desk.fill('[name=title]', '테스트 이미지');
+    const png = await phone.locator('#store').screenshot();
+    await desk.setInputFiles('[name=image]', { name: 'test.png', mimeType: 'image/png', buffer: png });
+    await ok(desk);
+    await a.waitForFunction(() => document.querySelector('#slides img')?.naturalWidth > 0);
+    await desk.click('#ads [data-action=delete]');
+    await ok(desk);
+    await a.waitForSelector('#slides img', { state: 'detached' });
+    await desk.click('[href="#dashboard"]');
+    await wait(phone, 2, 'idle');
+    await wait(desk, 2, 'idle');
+    await click(desk, 0, 'batch');
+    await desk.selectOption('#modal [name=mode]', '3');
+    await desk.fill('#modal [name=minutes]', '15');
+    await ok(desk);
+    assert.match(await desk.textContent('#toast'), /완료/);
+    await wait(phone, 1, 'playing');
+    await wait(phone, 2, 'playing');
+    assert.equal(await a.locator('#current input').count(), 3);
+    await a.locator('#current input').first().fill('X');
+    await a.click('#confirm');
+    await phone.waitForFunction(() => document.querySelector('#lane-1 .metrics').innerText.includes('10'));
+    await click(phone, 1, 'pause');
+    await wait(desk, 1, 'paused');
+    assert.ok(await a.locator('#current input').first().isDisabled());
+    await click(desk, 1, 'detail');
+    await desk.click('[data-row="0"][data-shot="0"]');
+    await desk.fill('#fields [name=value]', '8');
+    await ok(desk);
+    assert.equal(await a.textContent('#total-value'), '8');
+    await click(phone, 1, 'detail');
+    await click(phone, 0, 'time');
+    await ok(phone);
+    assert.ok(
+      (await a.innerText('#station-time')).includes('00:20:') ||
+        (await a.innerText('#station-time')).includes('00:19:')
+    );
+    await click(desk, 1, 'resume');
+    await wait(phone, 1, 'playing');
+    await click(phone, 1, 'detail');
+    await phone.click('#fields [data-action=notice]');
+    await phone.fill('textarea', '테스트 안내');
+    await ok(phone);
+    assert.equal(await a.innerText('#notice'), '테스트 안내');
+    assert.ok(await b.isHidden('#notice'));
+    await click(desk, 1, 'detail');
+    await click(desk, 0, 'relay');
+    await desk.waitForFunction(() => document.querySelector('#watch img')?.naturalWidth > 0);
+    assert.ok(await a.isVisible('#sharing'));
+    await desk.click('#close');
+    await a.waitForSelector('#sharing', { state: 'hidden' });
+    console.log('PASS: PC and phone + two stations, bulk control, time, edit, notice, one-way image relay.');
+    const boardSocket = [...app.io.sockets.sockets.values()].find((s) => s.user.lane === 1);
+    boardSocket.conn.close();
+    await a.locator('#current input').first().fill('7');
+    await desk.waitForFunction(() => document.querySelector('#lane-1 .metrics')?.innerText.includes('15'));
+    await click(phone, 1, 'stop');
+    await ok(phone);
+    await wait(desk, 1, 'idle');
+    await click(desk, 1, 'detail');
+    await click(desk, 0, 'restore');
+    await ok(desk);
+    assert.match(await desk.textContent('#toast'), /완료/);
+    await wait(phone, 1, 'playing');
+    assert.equal(await a.textContent('#total-value'), '15');
+    await click(desk, 1, 'stop');
+    await ok(desk);
+    await click(desk, 1, 'detail');
+    await click(desk, 0, 'access');
+    await desk.selectOption('#fields select', 'locked');
+    await ok(desk);
+    await a.waitForSelector('#station-lock');
+    assert.ok(await phone.isHidden('#lane-1 [data-action=start]'));
+    await click(desk, 1, 'detail');
+    await click(desk, 0, 'access');
+    await desk.selectOption('#fields select', 'staff');
+    await ok(desk);
+    assert.ok(await a.isHidden('#menu-start'));
+    await desk.click('[href="#games"]');
+    await click(desk, 0, 'add');
+    await desk.fill('#modal [name=name]', '이벤트 경기');
+    await desk.fill('[name=shots]', '8');
+    await ok(desk);
+    await desk.getByText('이벤트 경기', { exact: true }).waitFor();
+    await desk.click('[href="#dashboard"]');
+    await click(desk, 1, 'start');
+    await desk.selectOption('[name=mode]', { label: '이벤트 경기 · 24발' });
+    await ok(desk);
+    assert.match(await desk.textContent('#toast'), /완료/);
+    await wait(phone, 1, 'playing');
+    assert.equal(await a.textContent('#custom-title'), '이벤트 경기');
+    assert.equal(await a.locator('#current input').count(), 8);
+    await phone.click('[href="#records"]');
+    await phone.getByText('15 / 180점', { exact: true }).waitFor();
+    for (const p of [phone, desk])
+      assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await desk.click('[href="#staff"]');
+    await click(desk, 0, 'add');
+    await desk.fill('#modal [name=name]', 'operator');
+    await desk.fill('#modal [name=password]', randomUUID());
+    await ok(desk);
+    await desk.getByText('operator', { exact: true }).waitFor();
+    await desk.click('#staff [data-action=remove]');
+    await ok(desk);
+    await desk.waitForSelector('#staff [data-action=remove]', { state: 'detached' });
+    await phone.click('#logout');
+    await phone.waitForSelector('#switch');
+    await phone.click('#switch');
+    await phone.fill('[name=password]', process.env.MASTER_PASSWORD);
+    await phone.click('button[type=submit]');
+    await phone.waitForSelector('#stores');
+    await click(phone, 0, 'add');
+    await phone.fill('#modal [name=name]', '두 번째 매장');
+    await phone.fill('[name=id]', 'other');
+    await phone.fill('[name=ownerPassword]', randomUUID());
+    await phone.fill('[name=lanePassword]', randomUUID());
+    await ok(phone);
+    await phone.getByText('두 번째 매장 · other').waitFor();
+    assert.ok(await phone.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    console.log('PASS: ad upload, display and removal, staff registration and removal, master store creation.');
+    assert.deepEqual(errors, []);
+    console.log('PASS: reconnect, restore, lock, staff mode, remote custom game, saved stats and viewport.');
+  } finally {
+    await browser?.close();
+    await app.close();
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+})().catch((e) => {
+  console.error(e);
+  process.exitCode = 1;
+});

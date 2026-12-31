@@ -1,0 +1,25 @@
+{
+  "name": "robinhood-score-test",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "start": "node --env-file-if-exists=.env server/index.js",
+    "test": "node --test tests/*.test.js tests/manual-slides.cjs",
+    "test:browser": "node tests/controls.cjs && node tests/browser-scoreboard.cjs"
+  },
+  "dependencies": {
+    "express": "^5.3.0",
+    "express-rate-limit": "^8.7.6",
+    "lucide-static": "^1.98.0",
+    "multer": "^2.5.0",
+    "socket.io": "^4.8.4"
+  },
+  "devDependencies": {
+    "playwright-core": "^1.66.1",
+    "socket.io-client": "^4.8.4"
+  }
+}

@@ -1,0 +1,144 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { once } from 'node:events';
+import { randomUUID } from 'node:crypto';
+import { io } from 'socket.io-client';
+import { createApp } from '../server/index.js';
+
+test(
+  'separate stores, sessions, permissions, sync, stale commands and revocation',
+  { timeout: 30000 },
+  async (t) => {
+    const dir = mkdtempSync(join(tmpdir(), 'robin-test-'));
+    const masterKey = (process.env.MASTER_PASSWORD = randomUUID());
+    const ownerKey = (process.env.OWNER_PASSWORD = randomUUID());
+    const laneKey = (process.env.LANE_PASSWORD = randomUUID());
+    delete process.env.PUBLIC_ORIGIN;
+    const app = await createApp(dir);
+    await new Promise((resolve) => app.server.listen(0, '127.0.0.1', resolve));
+    const url = 'http://127.0.0.1:' + app.server.address().port;
+    const sockets = [];
+    t.after(async () => {
+      sockets.forEach((s) => s.close());
+      await app.close();
+      rmSync(dir, { recursive: true, force: true });
+    });
+    function request(path, user, body, origin = url) {
+      const headers = { 'X-Robin': '1', Origin: origin };
+      if (user) Object.assign(headers, { 'X-Session': user.sid, Cookie: user.cookie });
+      if (body && !(body instanceof FormData)) {
+        headers['Content-Type'] = 'application/json';
+        body = JSON.stringify(body);
+      }
+      return fetch(url + '/api/' + path, { headers, method: body ? 'POST' : 'GET', body });
+    }
+    async function login(role, password, store = 'sinchon', name = 'owner') {
+      const response = await request('login', null, { role, password, store, name, lane: 1 });
+      assert.equal(response.status, 200);
+      const cookie = response.headers.get('set-cookie');
+      assert.match(cookie, /HttpOnly/);
+      assert.match(cookie, /SameSite=Strict/);
+      return { ...(await response.json()), cookie: cookie.split(';')[0] };
+    }
+    async function connect(user, expected = 'connect') {
+      const client = io(url, {
+        auth: { sid: user.sid },
+        extraHeaders: { Cookie: user.cookie },
+        transports: ['websocket'],
+        reconnection: false,
+      });
+      sockets.push(client);
+      await once(client, expected);
+      return client;
+    }
+    const master = await login('master', masterKey);
+    const a = await login('manager', ownerKey);
+    const lane = await login('lane', laneKey);
+    const input = { id: 'east', name: '동쪽', lanes: 3, ownerPassword: randomUUID(), lanePassword: randomUUID() };
+    assert.equal((await request('stores', a, input)).status, 403);
+    assert.equal((await request('stores', master, input)).status, 200);
+    const b = await login('manager', input.ownerPassword, input.id);
+    assert.equal((await request('me')).status, 401);
+    assert.equal((await request('me', { ...lane, sid: a.sid })).status, 401);
+    assert.equal((await request('me', a, null, 'https://other.example')).status, 403);
+    assert.equal((await request('records', lane)).status, 403);
+    assert.equal((await request('settings', lane, {})).status, 403);
+    const name = 'staff1',
+      password = randomUUID();
+    assert.equal((await request('account', a, { name, password })).status, 200);
+    const staff = await login('manager', password, 'sinchon', name);
+    assert.equal((await request('open', staff, { lane: 2 })).status, 403);
+    assert.equal((await request('sync', staff, { op: 'delete', game: { id: 'speed', version: 1 } })).status, 403);
+    const read = async (user) => (await request('sync', user, { op: 'read' })).json();
+    const game = (await read(a)).games[0];
+    const save = { op: 'save', game: { ...game, name: '신촌 전용' } };
+    assert.equal((await request('sync', lane, save)).status, 403);
+    assert.equal((await request('sync', a, save)).status, 200);
+    assert.equal((await request('sync', a, save)).status, 409);
+    assert.equal((await read(lane)).games[0].name, '신촌 전용');
+    assert.equal((await read(b)).games[0].name, game.name);
+    const image = new FormData();
+    image.set('title', '광고');
+    image.set('image', new Blob([Buffer.from('89504e470d0a1a0a', 'hex')], { type: 'image/png' }), 'ad.png');
+    assert.equal((await request('ads', a, image)).status, 200);
+    assert.equal((await request('image/1', b)).status, 404);
+    assert.equal((await request('image/1', lane)).status, 200);
+    assert.equal((await request('order', a, { id: 1, step: 0 })).status, 200);
+    const screen = await connect(lane);
+    await connect(lane, 'connect_error');
+    const manager = await connect(a);
+    const other = await connect(b);
+    const employee = await connect(staff);
+    const state = {
+      lane: 3,
+      version: 1,
+      revision: 1,
+      status: 'idle',
+      title: '정규',
+      score: '0',
+      elapsed: 0,
+      rows: [],
+    };
+    const received = once(manager, 'lane');
+    screen.emit('state', state);
+    const [s] = await received;
+    assert.equal(s.lane, 1);
+    const snap = once(other, 'snapshot');
+    other.emit('snapshot');
+    assert.deepEqual((await snap)[0], []);
+    const issue = (socket, command) =>
+      socket.timeout(1500).emitWithAck('control', { ...s, action: 'start', mode: '6', minutes: 0, ...command });
+    assert.ok((await issue(other, {})).error);
+    assert.ok((await issue(employee, { action: 'access', value: 'locked' })).error);
+    assert.ok((await issue(manager, { revision: 0 })).error);
+    screen.once('control', (cmd, ack) => ack({ ok: cmd.mode === '6' }));
+    assert.equal((await issue(manager, {})).ok, true);
+    const match = {
+      started: Date.now(),
+      elapsed: 3000,
+      score: '23',
+      maximum: 360,
+      title: '랭킹',
+      mode: 'ranking',
+      done: true,
+    };
+    await screen.timeout(2000).emitWithAck('result', match);
+    await screen.timeout(2000).emitWithAck('result', { ...match, score: '24' });
+    const results = await (await request('records', a)).json();
+    assert.equal(results.ranking.length, 1);
+    assert.equal(results.ranking[0].score, '24');
+    assert.equal((await (await request('records', b)).json()).records.length, 0);
+    const revoked = once(employee, 'revoked');
+    await request('account', a, { name, remove: true });
+    await revoked;
+    assert.equal((await request('me', staff)).status, 401);
+    const disconnect = once(screen, 'disconnect');
+    await request('enabled', master, { id: 'sinchon', enabled: false });
+    await disconnect;
+    assert.equal((await request('me', a)).status, 401);
+    assert.equal((await request('me', b)).status, 200);
+  }
+);
