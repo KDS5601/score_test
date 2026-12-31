@@ -52,15 +52,15 @@ test('hosted HTTP transport enforces login, guards commands, handles duplicate l
       env
     );
   }
-  async function login(role, demo = false) {
+  async function login(role, demo = false, number = 1) {
     const res = demo
-      ? await call('api/demo', null, { role, lane: 1 })
+      ? await call('api/demo', null, { role, lane: number })
       : await call('api/login', null, {
           role: role === 'staff' || role === 'owner' ? 'manager' : role,
           store: 'sinchon',
           password: pw + role,
           name: role,
-          lane: 1,
+          lane: number,
         });
     assert.equal(res.status, 200);
     return {
@@ -101,12 +101,40 @@ test('hosted HTTP transport enforces login, guards commands, handles duplicate l
   await live(lane, 'poll', { state });
   const first = (await live(staff, 'poll')).states[0];
   const request = { ...first, action: 'start', minutes: 0 };
+  await t.test(
+    'owners change lane count, protect connected lanes and retire removed device sessions',
+    async () => {
+      const profile = async (user) => (await call('api/me', user)).json();
+      assert.equal((await profile(owner)).lanes, 10);
+      assert.equal((await profile(owner)).branch, '신촌로빈훗 본점');
+      assert.equal((await call('api/settings', staff, { lanes: 8 })).status, 403);
+      assert.equal((await call('api/settings', lane, { lanes: 8 })).status, 403);
+      for (const lanes of [0, -1, 1.2, 65, '10', null])
+        assert.equal((await call('api/settings', owner, { lanes })).status, 400);
+      const last = await login('lane', false, 10);
+      await live(last, 'poll', { state });
+      const shrink = () => call('api/settings', owner, { lanes: 8, previousLanes: 10, language: 'en' });
+      assert.equal((await shrink()).status, 409);
+      assert.equal((await profile(owner)).settings.language, 'ko');
+      assert.equal((await profile(last)).lane, 10);
+      await live(last, 'leave');
+      assert.equal((await shrink()).status, 200);
+      assert.equal((await profile(staff)).lanes, 8);
+      assert.equal((await profile(staff)).settings.language, 'en');
+      assert.equal((await call('api/me', last)).status, 401);
+      assert.equal((await call('api/open', owner, { lane: 9 })).status, 400);
+      assert.equal((await shrink()).status, 409);
+      assert.equal((await call('api/settings', owner, { lanes: 10, language: 'ko' })).status, 200);
+      assert.equal((await call('api/me', last)).status, 401);
+      assert.equal((await call('api/open', owner, { lane: 10 })).status, 200);
+    }
+  );
   await t.test('public demo is opt-in, isolated and never issues company or account privileges', async () => {
     assert.doesNotMatch(await (await call('')).text(), /data-demo-lanes/);
     assert.equal((await call('api/demo', null, { role: 'owner' })).status, 403);
     env.PUBLIC_DEMO = '1';
-    assert.match(await (await call('')).text(), /data-demo-lanes="6"/);
-    for (const data of [{ role: 'master' }, { role: 'owner', store: 'sinchon' }, { role: 'lane', lane: 7 }])
+    assert.match(await (await call('')).text(), /data-demo-lanes="10"/);
+    for (const data of [{ role: 'master' }, { role: 'owner', store: 'sinchon' }, { role: 'lane', lane: 11 }])
       assert.equal((await call('api/demo', null, data)).status, 400);
     const manager = await login('owner', true);
     const employee = await login('staff', true);
@@ -119,6 +147,16 @@ test('hosted HTTP transport enforces login, guards commands, handles duplicate l
     assert.equal((await call('api/ads', manager, {})).status, 403);
     assert.equal((await call('api/open', employee, { lane: 2 })).status, 403);
     assert.equal((await call('api/open', manager, { lane: 2 })).status, 200);
+    assert.equal((await call('api/settings', manager, { lanes: 12 })).status, 200);
+    assert.match(await (await call('')).text(), /data-demo-lanes="12"/);
+    assert.equal((await (await call('api/demo-lanes')).json()).lanes, 12);
+    assert.equal((await (await call('api/me', owner)).json()).lanes, 10);
+    assert.equal((await (await call('api/me', employee)).json()).lanes, 12);
+    const extra = await login('lane', true, 12);
+    assert.equal((await (await call('api/me', extra)).json()).lane, 12);
+    assert.equal((await call('api/settings', manager, { lanes: 6 })).status, 200);
+    assert.equal((await call('api/demo', null, { role: 'lane', lane: 7 })).status, 400);
+    assert.match(await (await call('')).text(), /data-demo-lanes="6"/);
     assert.deepEqual((await live(manager, 'poll')).states, []);
     assert.ok((await live(manager, 'control', { request })).error);
     await live(device, 'poll', { state });

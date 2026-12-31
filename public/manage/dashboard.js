@@ -21,7 +21,7 @@ import {
   dialog,
 } from './ui.js';
 
-const lanes = Array.from({ length: me.lanes || 0 }, (_, i) => i + 1);
+let lanes = [];
 const live = new Map();
 const status = { all: '전체', playing: '이용 중', paused: '일시정지', idle: '대기 중', offline: '미연결' };
 const symbols = ['target', 'circle-play', 'circle-pause', 'circle-check', 'unplug'];
@@ -119,6 +119,8 @@ function refresh() {
   detailScores();
 }
 export function dashboard() {
+  lanes = Array.from({ length: me.lanes }, (_, i) => i + 1);
+  for (const n of live.keys()) if (n > me.lanes) live.delete(n);
   actionBar(button('notice', '안내 메시지', 'megaphone') + button('batch', '일괄 제어', 'layers', 'primary'));
   page.innerHTML = `<section class="summary" aria-label="사대 상태 필터">
     ${Object.entries(status)
@@ -429,9 +431,6 @@ export function init() {
     badge.classList.add('online');
     socket.emit('snapshot');
     updateGames().catch(failure);
-    api('me')
-      .then((user) => Object.assign(me, user))
-      .catch(failure);
   });
   socket.on('disconnect', () => {
     badge.textContent = '재연결 중';

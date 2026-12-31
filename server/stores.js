@@ -1,5 +1,5 @@
 import multer from 'multer';
-import { code, label, check, changeGames, demoStore } from './shared.js';
+import { code, label, check, changeGames, demoStore, storeSettings, occupiedLanes } from './shared.js';
 import { permit } from './auth.js';
 
 export function stores(app, data, live) {
@@ -78,21 +78,16 @@ export function stores(app, data, live) {
     res.json({ ok: true });
   });
   app.post('/api/settings', owner, (req, res) => {
-    const { mode, language, ads, camera, seconds } = req.body;
-    check(
-      ['3', '6', 'ranking'].includes(mode) &&
-        ['ko', 'en', 'zh', 'ja'].includes(language) &&
-        typeof ads === 'boolean' &&
-        typeof camera === 'boolean' &&
-        Number.isInteger(seconds) &&
-        seconds >= 5 &&
-        seconds <= 600
-    );
-    const settings = JSON.stringify({ mode, language, ads, camera, seconds });
-    run('UPDATE stores SET settings=? WHERE id=?', settings, req.user.store);
-    if (!camera) live.stopVideo(req.user.store);
-    notify(req.user.store, 'settings');
-    res.json({ ok: true });
+    const { store } = req.user;
+    const { settings, lanes } = storeSettings(req.body, req.user);
+    check(!live.hasLaneAbove(store, lanes), occupiedLanes, 409);
+    atomic(() => {
+      run('UPDATE stores SET settings=?,lanes=? WHERE id=?', JSON.stringify(settings), lanes, store);
+      if (lanes < req.user.lanes) run('DELETE FROM sessions WHERE store=? AND lane>?', store, lanes);
+    });
+    if (!settings.camera) live.stopVideo(store);
+    notify(store, 'settings');
+    res.json({ ok: true, lanes, settings });
   });
 
   app.post('/api/sync', permit('owner', 'staff', 'lane'), (req, res) => {

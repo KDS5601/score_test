@@ -1,7 +1,7 @@
 import { check, commandFor } from '../server/shared.js';
 
 // Leases and compare-and-set commands work across independent Worker instances.
-const lease = 22000;
+export const lease = 22000;
 const wireId = (v) => typeof v === 'string' && /^[a-f0-9-]{36}$/.test(v);
 const stale = '사대 상태가 변경되었습니다. 다시 확인하세요.';
 function validState(value) {

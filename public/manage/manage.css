@@ -81,6 +81,12 @@ progress::-webkit-progress-value{background:var(--tone,var(--green));border-radi
 #settings,.panel{max-width:100%}
 #settings{max-width:680px}
 #settings button{justify-self:end}
+.lane-count{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:28px}
+.lane-count label{font-size:21px;font-weight:700;letter-spacing:-.038em}
+.lane-count p{font-size:14px;line-height:1.6;margin-top:7px}
+.count-input{display:flex;align-items:center;gap:9px;font-weight:600}
+.count-input input[type=number]{width:88px;text-align:center;font-size:18px;font-weight:650}
+@media(max-width:520px){.lane-count{grid-template-columns:1fr;gap:12px}.count-input input[type=number]{width:110px}}
 hr{border:none;height:1px;background:var(--line);margin:6px 0}
 dialog{border:none;color:var(--ink);border-radius:20px;width:min(94vw,480px);padding:0;box-shadow:0 24px 70px #07182933;max-height:92svh}
 dialog::backdrop{background:#0a1f3977;backdrop-filter:blur(3px)}

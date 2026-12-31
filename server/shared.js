@@ -29,11 +29,34 @@ export const examples = [
   version: 1,
 }));
 export const defaults = { mode: '6', language: 'ko', ads: true, seconds: 45, camera: false };
+export const sinchon = { id: 'sinchon', name: '신촌로빈훗 본점', lanes: 10 };
+
+export function storeSettings(body, user) {
+  const { mode, language, ads, camera, seconds, lanes = user.lanes } = { ...JSON.parse(user.settings), ...body };
+  check(Number.isInteger(lanes) && lanes >= 1 && lanes <= 64, '사로 수는 1~64 사이의 정수로 입력하세요.');
+  check(
+    body.previousLanes === undefined || body.previousLanes === user.lanes,
+    '다른 기기에서 사로 수를 변경했습니다. 매장 설정을 다시 열어 주세요.',
+    409
+  );
+  check(
+    ['3', '6', 'ranking'].includes(mode) &&
+      ['ko', 'en', 'zh', 'ja'].includes(language) &&
+      typeof ads === 'boolean' &&
+      typeof camera === 'boolean' &&
+      Number.isInteger(seconds) &&
+      seconds >= 5 &&
+      seconds <= 600
+  );
+  return { lanes, settings: { mode, language, ads, camera, seconds } };
+}
+
+export const occupiedLanes =
+  '줄이려는 사로에 연결된 기기가 있습니다. 해당 사로에서 로그아웃한 뒤 다시 시도하세요.';
 
 // The @ prefix is outside the store codes accepted by code(). Demo accounts
 // have no password verifier and can only be selected through the demo route.
 export const demoStore = '@demo';
-const demoLanes = 6;
 const demoRoles = ['owner', 'staff', 'lane'];
 
 export function demoSeed() {
@@ -42,7 +65,7 @@ export function demoSeed() {
       'INSERT OR IGNORE INTO stores(id,name,lanes,settings,library) VALUES(?,?,?,?,?)',
       demoStore,
       '공개 테스트 매장',
-      demoLanes,
+      sinchon.lanes,
       JSON.stringify(defaults),
       JSON.stringify({ revision: 1, games: examples }),
     ],
@@ -50,17 +73,16 @@ export function demoSeed() {
   ];
 }
 
-export function demoLogin(enabled, { role, lane, store } = {}) {
+export function demoLogin(enabled, { role, lane, store } = {}, lanes) {
   check(enabled, '공개 테스트가 종료되었습니다.', 403);
   check(demoRoles.includes(role) && store === undefined, '테스트 역할을 선택하세요.');
-  if (role === 'lane') check(Number.isInteger(lane) && lane >= 1 && lane <= demoLanes, '사대 번호를 확인하세요.');
+  if (role === 'lane')
+    check(Number.isInteger(lane) && lane >= 1 && lane <= lanes, `사대 번호는 1~${lanes}번입니다.`);
   return { name: role, lane: role === 'lane' ? lane : 0 };
 }
 
-export function loginPage(html, enabled) {
-  return enabled
-    ? html.replace('<body class="login">', `<body class="login" data-demo-lanes="${demoLanes}">`)
-    : html;
+export function loginPage(html, lanes) {
+  return lanes ? html.replace('<body class="login">', `<body class="login" data-demo-lanes="${lanes}">`) : html;
 }
 
 export function checkDemoWrite(path, body) {

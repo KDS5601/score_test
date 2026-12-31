@@ -1,4 +1,4 @@
-import { check, code, label, defaults, examples, demoSeed } from './shared.js';
+import { check, code, label, defaults, examples, demoSeed, demoStore, sinchon } from './shared.js';
 import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
@@ -98,9 +98,17 @@ export async function database(dir) {
       });
       console.log('자동 생성한 초기 비밀번호는 데이터 폴더의 first-login.txt에 저장했습니다.');
     }
-    await addStore({ id: 'sinchon', name: '신촌점', lanes: 6, ownerPassword, lanePassword }, await hash(master));
+    await addStore({ ...sinchon, ownerPassword, lanePassword }, await hash(master));
   }
   const demoEnabled = process.env.PUBLIC_DEMO === '1';
   if (demoEnabled) atomic(() => demoSeed().forEach((args) => run(...args)));
-  return { db, run, get, all, atomic, hash, addStore, demoEnabled };
+  // Upgrade only the original six-lane fixtures. A later choice of six must survive a restart.
+  if (get('PRAGMA user_version').user_version < 1)
+    atomic(() => {
+      run('UPDATE stores SET lanes=? WHERE id IN (?,?) AND lanes=6', sinchon.lanes, sinchon.id, demoStore);
+      run("UPDATE stores SET name=? WHERE id=? AND name='신촌점'", sinchon.name, sinchon.id);
+      db.exec('PRAGMA user_version=1');
+    });
+  const demoLanes = () => (demoEnabled ? get('SELECT lanes FROM stores WHERE id=?', demoStore).lanes : 0);
+  return { db, run, get, all, atomic, hash, addStore, demoEnabled, demoLanes };
 }

@@ -26,7 +26,7 @@ export function auth(app, data, invalidate) {
         b.name AS branch,b.lanes,b.settings FROM sessions s
       JOIN accounts a ON s.store=a.store AND s.name=a.name
       LEFT JOIN stores b ON b.id=s.store
-      WHERE s.id=? AND s.digest=? AND s.expires>? AND (a.role='master' OR b.enabled=1)`,
+      WHERE s.id=? AND s.digest=? AND s.expires>? AND (a.role='master' OR (b.enabled=1 AND s.lane<=b.lanes))`,
       sid,
       digest(cookie.slice(key.length)),
       Date.now()
@@ -62,11 +62,12 @@ export function auth(app, data, invalidate) {
     );
     next();
   });
+  app.get('/api/demo-lanes', (_, res) => res.json({ lanes: data.demoLanes() }));
   app.post(
     '/api/demo',
     rateLimit({ windowMs: 60000, limit: 30, message: { error: '1분 후 다시 시도하세요.' } }),
     (req, res) => {
-      const { name, lane } = demoLogin(demoEnabled, req.body);
+      const { name, lane } = demoLogin(demoEnabled, req.body, data.demoLanes());
       issue(req, res, demoStore, name, lane);
     }
   );

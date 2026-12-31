@@ -56,9 +56,20 @@ async function route() {
 window.addEventListener('hashchange', route);
 if (socket) {
   init();
+  async function refreshStore() {
+    const user = await RH.api('me');
+    const changed = me.lanes !== user.lanes;
+    Object.assign(me, user);
+    if (!changed) return;
+    if (current === 'dashboard') dashboard();
+    if (current === 'staff') await staff();
+    const field = $('#lane-count');
+    if (field && field.value === field.defaultValue) field.value = field.defaultValue = String(me.lanes);
+  }
+  socket.on('connect', () => refreshStore().catch(failure));
   socket.on('changed', async (topic) => {
     if (topic === 'games') await updateGames().catch(failure);
-    if (topic === 'settings') Object.assign(me, await RH.api('me').catch(() => ({})));
+    if (topic === 'settings') await refreshStore().catch(failure);
     if (current === 'records' && topic === 'records') records().catch(failure);
   });
   socket.connect();
