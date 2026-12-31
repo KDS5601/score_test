@@ -115,10 +115,10 @@ function syncClock() {
   }
 }
 
-function saveGame() {
+function saveGame(keepEmpty = false) {
   if (window.centralGame) return;
   const draft = [...current.querySelectorAll('input')].map(input => input.value);
-  if (!startedAt || (previousGame && !scores.length && draft.every(value => value === ''))) return;
+  if (!startedAt || (!keepEmpty && previousGame && !scores.length && draft.every(value => value === ''))) return;
   previousGame = { shots, ranking: ranking.checked, scores: scores.map(row => [...row]), draft, startedAt, allowance, playedMs: elapsedMs() };
   if (custom.checked) {
     previousGame.customEnds = rules?.ends ?? ends;

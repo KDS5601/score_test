@@ -87,9 +87,10 @@ function centralStation(socket, now, reload, message) {
     if (!previous && !c) return;
     if (ready && previous && previous.rev === c?.rev) return;
     if (!previous && activeGame) {
-      // A local start raced with activation. Store that match separately.
-      saveGame();
+      // Capture the regular game before the new board replaces its scores.
+      saveGame(true);
       window.recordMatch();
+      message('중앙제어로 전환했습니다. 기존 경기는 해제 후 복구할 수 있습니다.', 3000);
     }
     const changed = previous?.rev !== c?.rev;
     clearInterval(tickTimer);

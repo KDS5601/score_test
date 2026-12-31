@@ -1,5 +1,5 @@
 import { check, commandFor } from '../server/shared.js';
-import { centralOnly, controlled, saveRegular, rankingSheet } from '../server/central.js';
+import { centralOnly, controlled, saveRegular, rankingSheet, interruptedMatch } from '../server/central.js';
 
 // Leases and compare-and-set commands work across independent Worker instances.
 export const lease = 22000;
@@ -105,8 +105,19 @@ export async function live(db, user, body, settings) {
     return { ...JSON.parse(row.result), state: JSON.parse(row.state) };
   }
   if (op === 'result' && lane) {
-    if (controlled(settings.central, lane)) return { error: centralOnly };
     const m = body.result;
+    if (controlled(settings.central, lane)) {
+      if (!interruptedMatch(settings.central, lane, m?.started)) return { error: centralOnly };
+      const current = await one(
+        'SELECT 1 FROM stations WHERE store=? AND lane=? AND sid=? AND connection=? AND seen>?',
+        store,
+        lane,
+        sid,
+        connection,
+        now - lease
+      );
+      if (!current) return { error: centralOnly };
+    }
     check(
       m &&
         Number.isSafeInteger(m.started) &&

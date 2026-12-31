@@ -58,14 +58,14 @@ if (RH.station)
         RH.logout().catch((error) => message(error.message));
       }
     };
-    function message(text) {
+    function message(text, duration = 10000) {
       const toast = byId('notice');
       toast.textContent = text;
       toast.hidden = false;
       clearTimeout(noticeTimer);
       noticeTimer = setTimeout(() => {
         toast.hidden = true;
-      }, 10000);
+      }, duration);
     }
     function badge(error) {
       const status = error || (socket.connected ? '연결됨' : '재연결 중');
@@ -198,8 +198,9 @@ if (RH.station)
       saving = true;
       const entry = results[0];
       try {
-        await socket.timeout(5000).emitWithAck('result', entry);
-        if (results[0] === entry) results.shift();
+        const ack = await socket.timeout(5000).emitWithAck('result', entry);
+        // If the next game has already started, retry after central release.
+        if (!ack?.error && results[0] === entry) results.shift();
         store('pending', results);
       } catch {
         /* Retry after reconnect, keeping the same match key. */

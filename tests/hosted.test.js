@@ -176,6 +176,42 @@ test('hosted HTTP transport enforces login, guards commands, handles duplicate l
       assert.equal((await (await call('api/records', owner)).json()).records[0].score, '37');
     }
   );
+  await t.test('only an owner can force the identified matches into central control', async () => {
+    const control = (body) => call('api/central', owner, body);
+    const started = Date.now() - 90000;
+    const second = await login('lane', false, 2);
+    const running = { ...state, status: 'playing', started, score: '14', version: 2 };
+    await live(lane, 'poll', { state: running });
+    await live(second, 'poll', { state: { ...running, status: 'paused', started: started + 1 } });
+    const enable = { action: 'enable', scope: 'all', mode: 'ranking', timing: 'game', seconds: 120 };
+    const force = { ...enable, forceMatches: { 1: started, 2: started + 1 } };
+    assert.equal((await control(enable)).status, 409);
+    assert.equal((await control({ ...enable, forceMatches: true })).status, 409);
+    assert.equal((await control({ ...enable, forceMatches: { 1: started } })).status, 409);
+    assert.equal((await control({ ...force, scope: 'selected', lanes: [1] })).status, 409);
+    assert.equal((await call('api/central', staff, force)).status, 403);
+    assert.equal((await call('api/central', lane, force)).status, 403);
+    await live(lane, 'poll', { state: { ...running, started: started + 2, version: 3 } });
+    assert.equal((await control(force)).status, 409);
+    force.forceMatches[1] = started + 2;
+    assert.equal((await control(force)).status, 200);
+    const game = async () => (await (await call('api/me', owner)).json()).settings.central;
+    const ready = await game();
+    assert.equal(ready.phase, 'ready');
+    assert.equal((await (await call('api/me', second)).json()).settings.central.interrupted, undefined);
+    assert.ok((await live(lane, 'result', { result: running })).error);
+    const result = { ...running, started: started + 2 };
+    assert.ok((await live({ ...lane, connection: crypto.randomUUID() }, 'result', { result })).error);
+    assert.ok((await live(lane, 'result', { result })).ok);
+    assert.equal((await control({ action: 'start', rev: ready.rev })).status, 200);
+    const round = await game();
+    assert.ok((await live(lane, 'result', { result })).error);
+    assert.equal((await control({ action: 'stop', rev: round.rev })).status, 200);
+    assert.equal((await control({ action: 'release', rev: (await game()).rev })).status, 200);
+    await live(second, 'leave');
+    await live(lane, 'leave');
+    await live(lane, 'poll', { state });
+  });
   await t.test('create and resize stores up to 1024 lanes and operate the last lane', async () => {
     const master = await login('master');
     const shop = { id: 'large', name: '대형 매장', ownerPassword: pw + 'a', lanePassword: pw + 'b' };

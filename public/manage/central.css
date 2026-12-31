@@ -24,6 +24,13 @@ button.central-link { color:var(--green); background:var(--pale); border-color:t
 #central .center-note { text-align:center; margin-top:-7px }
 #central .panel>small:last-child:not(.center-note) { margin-top:0 }
 #enable-central { min-height:49px }
+#pick-warning { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; background:#fff5e5; color:#87480b; font-size:14px; font-weight:600; padding:10px 12px; border-radius:10px }
+#pick-exclude { min-height:35px; padding:0 10px; font-size:13px; border-color:#ead3b1 }
+#interrupted-games { list-style:none; padding:0 14px; margin:0; border-radius:11px; background:var(--mist); max-height:34svh; overflow:auto }
+#interrupted-games li { display:grid; grid-template-columns:auto minmax(0,1fr) auto; align-items:center; gap:14px; padding:11px 0; font-size:15px; overflow-wrap:anywhere }
+#interrupted-games li+li { border-top:1px solid var(--line) }
+#interrupted-games small { display:block }
+#interrupted-games strong { max-width:22vw }
 .control-room { background:var(--navy); border-radius:17px; padding:24px 28px; color:#fff; --signal:var(--mint) }
 .control-room:is([data-phase=paused],[data-phase=waiting]) { --signal:#ffd28c }
 .control-room[data-phase=closed] { --signal:#ffa2ac }
