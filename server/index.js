@@ -7,6 +7,7 @@ import { database } from './database.js';
 import { auth } from './auth.js';
 import { stores } from './stores.js';
 import { realtime } from './live.js';
+import { loginPage } from './shared.js';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 export async function createApp(dir = process.env.DATA_DIR || root + 'data') {
@@ -45,8 +46,9 @@ export async function createApp(dir = process.env.DATA_DIR || root + 'data') {
   });
   const sprite = readIcons(root);
   app.get('/icons.svg', (_, res) => res.type('svg').send(sprite));
+  const login = loginPage(readFileSync(root + 'public/index.html', 'utf8'), data.demoEnabled);
+  app.get(['/', '/index.html'], (_, res) => res.set('Cache-Control', 'no-cache').send(login));
   app.use(express.static(root + 'public', { index: false }));
-  app.get('/', (_, res) => res.sendFile(root + 'public/index.html'));
   app.use((error, req, res, next) => {
     const status = error.name === 'MulterError' ? 413 : error.status || 500;
     if (status === 500) console.error(error);
@@ -70,6 +72,7 @@ export async function createApp(dir = process.env.DATA_DIR || root + 'data') {
   };
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  if (process.argv.includes('--demo')) process.env.PUBLIC_DEMO = '1';
   const { server } = await createApp();
   server.listen(Number(process.env.PORT || 3000), process.env.HOST || '0.0.0.0', () => {
     console.log('ROBIN HOOD  http://localhost:' + server.address().port);

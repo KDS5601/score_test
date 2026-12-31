@@ -36,6 +36,7 @@ test('hosted HTTP transport enforces login, guards commands, handles duplicate l
     },
   };
   const app = worker({
+    '/index.html': ['text/html', readFileSync('public/index.html', 'utf8')],
     '/manage/index.html': ['text/html', 'manager'],
     '/board/index.html': ['text/html', '<head>'],
   });
@@ -51,14 +52,16 @@ test('hosted HTTP transport enforces login, guards commands, handles duplicate l
       env
     );
   }
-  async function login(role) {
-    const res = await call('api/login', null, {
-      role: role === 'staff' || role === 'owner' ? 'manager' : role,
-      store: 'sinchon',
-      password: pw + role,
-      name: role,
-      lane: 1,
-    });
+  async function login(role, demo = false) {
+    const res = demo
+      ? await call('api/demo', null, { role, lane: 1 })
+      : await call('api/login', null, {
+          role: role === 'staff' || role === 'owner' ? 'manager' : role,
+          store: 'sinchon',
+          password: pw + role,
+          name: role,
+          lane: 1,
+        });
     assert.equal(res.status, 200);
     return {
       ...(await res.json()),
@@ -98,6 +101,36 @@ test('hosted HTTP transport enforces login, guards commands, handles duplicate l
   await live(lane, 'poll', { state });
   const first = (await live(staff, 'poll')).states[0];
   const request = { ...first, action: 'start', minutes: 0 };
+  await t.test('public demo is opt-in, isolated and never issues company or account privileges', async () => {
+    assert.doesNotMatch(await (await call('')).text(), /data-demo-lanes/);
+    assert.equal((await call('api/demo', null, { role: 'owner' })).status, 403);
+    env.PUBLIC_DEMO = '1';
+    assert.match(await (await call('')).text(), /data-demo-lanes="6"/);
+    for (const data of [{ role: 'master' }, { role: 'owner', store: 'sinchon' }, { role: 'lane', lane: 7 }])
+      assert.equal((await call('api/demo', null, data)).status, 400);
+    const manager = await login('owner', true);
+    const employee = await login('staff', true);
+    const device = await login('lane', true);
+    assert.equal((await (await call('api/me', manager)).json()).demo, true);
+    assert.equal((await (await call('api/me', owner)).json()).demo, false);
+    assert.equal((await call('api/stores', manager)).status, 403);
+    assert.equal((await call('api/account', manager, { name: 'staff', remove: true })).status, 403);
+    assert.equal((await call('api/settings', manager, { camera: true })).status, 403);
+    assert.equal((await call('api/ads', manager, {})).status, 403);
+    assert.equal((await call('api/open', employee, { lane: 2 })).status, 403);
+    assert.equal((await call('api/open', manager, { lane: 2 })).status, 200);
+    assert.deepEqual((await live(manager, 'poll')).states, []);
+    assert.ok((await live(manager, 'control', { request })).error);
+    await live(device, 'poll', { state });
+    assert.equal((await live(employee, 'poll')).states[0].connection, device.connection);
+    assert.equal((await live(owner, 'poll')).states[0].connection, lane.connection);
+    assert.equal((await call('api/logout', employee, {})).status, 200);
+    assert.equal((await call('api/me', employee)).status, 401);
+    delete env.PUBLIC_DEMO;
+    assert.equal((await call('api/me', manager)).status, 401);
+    assert.equal((await call('api/me', device)).status, 401);
+    assert.equal((await call('api/me', owner)).status, 200);
+  });
   assert.ok((await live(staff, 'control', { request: { ...request, action: 'access', value: 'staff' } })).error);
   const { key } = await live(staff, 'control', { request });
   assert.ok(key);

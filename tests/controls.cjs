@@ -12,6 +12,7 @@ const assert = require('node:assert/strict');
   process.env.MASTER_PASSWORD = randomUUID();
   process.env.OWNER_PASSWORD = password;
   process.env.LANE_PASSWORD = randomUUID();
+  process.env.PUBLIC_DEMO = '1';
   delete process.env.PUBLIC_ORIGIN;
   const { createApp } = await import('../server/index.js');
   const app = await createApp(tmp);
@@ -26,19 +27,25 @@ const assert = require('node:assert/strict');
         (fs.existsSync('/usr/bin/chromium') ? '/usr/bin/chromium' : chromium.executablePath()),
       args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'],
     });
-    async function visit(lane, mobile = false) {
+    async function visit(lane, mobile = false, demoRole) {
       const ctx = await browser.newContext({
         viewport: mobile ? { width: 390, height: 844 } : { width: 1366, height: 768 },
       });
       ctx.setDefaultTimeout(9000);
       const p = await ctx.newPage();
       p.on('pageerror', (e) => errors.push(e.message));
-      await p.goto(url);
+      await p.goto(demoRole ? url : url + '/?login=account');
+      if (demoRole) {
+        if (demoRole === 'staff') await p.click('[data-role=staff]');
+        assert.ok(await p.isHidden('[name=password]'));
+        assert.ok(await p.isHidden('[name=store]'));
+        assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      }
       if (lane) {
         await p.click('[data-role=lane]');
         await p.fill('[name=lane]', String(lane));
       }
-      await p.fill('[name=password]', lane ? process.env.LANE_PASSWORD : password);
+      if (!demoRole) await p.fill('[name=password]', lane ? process.env.LANE_PASSWORD : password);
       await p.click('button[type=submit]');
       await p.waitForSelector(lane ? '#station-label:not(.down)' : '#connection.online');
       return p;
@@ -62,6 +69,23 @@ const assert = require('node:assert/strict');
       assert.equal(await p.innerText('.error'), '');
     };
     await wait(desk, 1, 'idle');
+    const demo = await visit(0, true, 'owner');
+    const staff = await visit(0, true, 'staff');
+    await wait(demo, 1, 'offline');
+    await wait(staff, 1, 'offline');
+    assert.ok(await demo.isHidden('[href="#staff"]'));
+    assert.ok(await staff.isHidden('[href="#games"]'));
+    const testLane = await visit(1, false, 'lane');
+    await wait(demo, 1, 'idle');
+    await click(demo, 1, 'start');
+    await ok(demo);
+    await wait(staff, 1, 'playing');
+    await click(staff, 1, 'pause');
+    await wait(demo, 1, 'paused');
+    assert.ok(await testLane.locator('#current input').first().isDisabled());
+    await wait(desk, 1, 'idle');
+    for (const tab of [testLane, staff, demo]) await tab.context().close();
+    console.log('PASS: passwordless manager, staff and lane operate separately from the protected store.');
     await desk.click('[href="#ads"]');
     await click(desk, 0, 'add');
     await desk.fill('[name=title]', '테스트 이미지');
@@ -170,6 +194,7 @@ const assert = require('node:assert/strict');
     await ok(desk);
     await desk.waitForSelector('#staff [data-action=remove]', { state: 'detached' });
     await phone.click('#logout');
+    await phone.click('#mode');
     await phone.waitForSelector('#switch');
     await phone.click('#switch');
     await phone.fill('[name=password]', process.env.MASTER_PASSWORD);

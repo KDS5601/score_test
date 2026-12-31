@@ -1,5 +1,6 @@
 // HTTP service for the hosted test site. The Node edition uses Socket.IO instead.
 import { check, code, label, defaults, examples, changeGames, commandFor } from '../server/shared.js';
+import { demoStore, demoSeed, demoLogin, loginPage, checkDemoWrite } from '../server/shared.js';
 import { live } from './live.js';
 
 const encode = (text) => new TextEncoder().encode(text);
@@ -45,13 +46,9 @@ function sql(db) {
   return { q, one, all, run, batch, storeRow };
 }
 
-async function login(req, env, db, form, issue) {
-  const { q, one, run, batch, storeRow } = db;
-  const { role, password } = form;
-  const store = role === 'master' ? '' : code(form.store);
-  const name = role === 'manager' ? code(form.name) : role;
-  check(['manager', 'lane', 'master'].includes(role));
-  const ip = await digest(req.headers.get('cf-connecting-ip') || 'local');
+async function login(req, env, db, form, issue, demo) {
+  const { q, one, batch, storeRow } = db;
+  const ip = (demo ? 'demo-' : '') + (await digest(req.headers.get('cf-connecting-ip') || 'local'));
   const now = Date.now();
   const attempts = await one(
     `INSERT INTO attempts VALUES (?,?,1)
@@ -63,6 +60,20 @@ async function login(req, env, db, form, issue) {
     now - 60000
   );
   check(attempts.count <= 30, '요청이 많습니다. 1분 후 다시 시도하세요.', 429);
+  if (demo) {
+    const entry = demoLogin(env.PUBLIC_DEMO === '1', form);
+    if (!(await one('SELECT 1 FROM stores WHERE id=?', demoStore)))
+      await batch(demoSeed().map((args) => q(...args)));
+    await batch([
+      q('DELETE FROM attempts WHERE start<?', now - day),
+      q('DELETE FROM sessions WHERE expires<=?', now),
+    ]);
+    return issue(demoStore, entry.name, entry.lane, '');
+  }
+  const { role, password } = form;
+  const store = role === 'master' ? '' : code(form.store);
+  const name = role === 'manager' ? code(form.name) : role;
+  check(['manager', 'lane', 'master'].includes(role));
   if (!(await one("SELECT 1 FROM accounts WHERE store='' AND name='master'"))) {
     check(env.INITIAL_ACCOUNTS, '초기 계정 설정이 필요합니다.', 503);
     const initial = JSON.parse(env.INITIAL_ACCOUNTS);
@@ -107,11 +118,15 @@ async function serve(req, env, assets) {
   check(req.method === 'GET' || post, '허용되지 않은 요청입니다.', 405);
   if (!isBoard && !isAdmin && !apiRoute) {
     check(!post);
-    const asset = assets[path === '/' ? '/index.html' : path];
+    const index = path === '/' || path === '/index.html';
+    const asset = assets[index ? '/index.html' : path];
     if (!asset) return new Response('Not found', { status: 404 });
     const [mime, content, binary] = asset;
     const headers = { 'Content-Type': mime, 'Cache-Control': binary ? 'public,max-age=86400' : 'no-cache' };
-    return new Response(binary ? Uint8Array.from(atob(content), (x) => x.charCodeAt(0)) : content, { headers });
+    if (index) return new Response(loginPage(content, env.PUBLIC_DEMO === '1'), { headers });
+    return new Response(binary ? Uint8Array.from(atob(content), (x) => x.charCodeAt(0)) : content, {
+      headers,
+    });
   }
   if (post) {
     check(
@@ -131,7 +146,7 @@ async function serve(req, env, assets) {
   async function issue(store, name, lane, hash) {
     const sid = random(),
       token = random(),
-      ttl = lane ? 30 * day : day / 2;
+      ttl = lane && store !== demoStore ? 30 * day : day / 2;
     const inserted = await run(
       `INSERT INTO sessions SELECT ?,?,store,name,?,? FROM accounts
       WHERE store=? AND name=? AND (password=? OR ? IS NULL)`,
@@ -156,11 +171,12 @@ async function serve(req, env, assets) {
     body = await req.json();
     check(body && typeof body === 'object');
   }
-  if (post && path === '/api/login') return login(req, env, db, body, issue);
+  if (post && (path === '/api/login' || path === '/api/demo'))
+    return login(req, env, db, body, issue, path === '/api/demo');
   const sid = req.headers.get('X-Session') || url.searchParams.get('sid');
   const key = 'rh-' + sid + '=';
   const cookie = (req.headers.get('cookie') || '').split(/;\s*/).find((s) => s.startsWith(key));
-  const user =
+  const session =
     cookie &&
     (await one(
       `SELECT s.id,s.store,s.name,s.lane,s.expires,a.role,b.name AS branch,
@@ -171,6 +187,7 @@ async function serve(req, env, assets) {
       await digest(cookie.slice(key.length)),
       Date.now()
     ));
+  const user = session?.store === demoStore && env.PUBLIC_DEMO !== '1' ? null : session;
   if (isBoard || isAdmin) {
     if (!user || isBoard !== !!user.lane)
       return new Response(null, { status: 302, headers: { Location: isBoard ? '/?role=lane' : '/' } });
@@ -182,6 +199,7 @@ async function serve(req, env, assets) {
   }
   check(user, '다시 로그인해 주세요.', 401);
   const { role, store, lane, name, branch, lanes } = user;
+  if (post && store === demoStore) checkDemoWrite(path.slice(5), body);
   const settings = user.settings ? JSON.parse(user.settings) : {};
   const permit = (...roles) => check(roles.includes(role), '권한이 없습니다.', 403);
   const method = req.method + ' ' + path.slice(5);
@@ -193,6 +211,7 @@ async function serve(req, env, assets) {
       name,
       branch,
       lanes,
+      demo: store === demoStore,
       settings,
       relay: false,
       iceServers: settings.camera && role !== 'staff' ? JSON.parse(env.ICE_SERVERS || '[]') : [],
@@ -212,8 +231,9 @@ async function serve(req, env, assets) {
     permit('master');
     return json(
       await all(
-        `SELECT id,name,lanes,enabled,(SELECT count(*) FROM stations WHERE store=stores.id AND seen>? AND state IS NOT NULL) AS online FROM stores ORDER BY rowid`,
-        Date.now() - 22000
+        `SELECT id,name,lanes,enabled,(SELECT count(*) FROM stations WHERE store=stores.id AND seen>? AND state IS NOT NULL) AS online FROM stores WHERE id<>? ORDER BY rowid`,
+        Date.now() - 22000,
+        demoStore
       )
     );
   }

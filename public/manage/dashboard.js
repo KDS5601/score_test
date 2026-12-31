@@ -166,8 +166,12 @@ async function send(targets, action, args = {}) {
 function join(number) {
   const n = number || lanes.find((n) => !isOnline(n)) || 1;
   const body = `<p>사대 컴퓨터에서 아래 주소를 열고 <b>사대 기기</b>를 선택하세요.</p>
-    <div class="well wrap">${esc(location.origin)}/?role=lane</div>
-    <p>매장 코드 <b>${esc(me.store)}</b>와 사대 번호 <b>${n}</b>, 사대 기기용 비밀번호를 입력하세요.</p>
+    <div class="well wrap">${esc(location.origin)}/?role=lane${me.demo ? '' : '&amp;login=account'}</div>
+    ${
+      me.demo
+        ? `<p>사대 번호를 <b>${n}번</b>으로 설정하고 <b>점수판 열기</b>를 누르세요.</p>`
+        : `<p>매장 코드 <b>${esc(me.store)}</b>와 사대 번호 <b>${n}</b>, 사대 기기용 비밀번호를 입력하세요.</p>`
+    }
     ${owner ? '<p>같은 브라우저에서 테스트하려면 새 탭으로 여세요. 사대 탭의 카메라 사용 권한을 확인해 주세요.</p>' : ''}`;
   modal(num(n) + '번 사대 연결', body, owner ? '새 탭에서 사대 열기' : '', async () => {
     const tab = window.open('about:blank', '_blank');

@@ -1,5 +1,5 @@
 import multer from 'multer';
-import { code, label, check, changeGames } from './shared.js';
+import { code, label, check, changeGames, demoStore } from './shared.js';
 import { permit } from './auth.js';
 
 export function stores(app, data, live) {
@@ -13,11 +13,21 @@ export function stores(app, data, live) {
     const { name, role, store, branch, lane, lanes, settings } = req.user;
     const configuration = settings ? JSON.parse(settings) : {};
     const iceServers = configuration.camera && role !== 'staff' ? live.iceServers : [];
-    res.json({ name, role, store, branch, lane, lanes, settings: configuration, iceServers });
+    res.json({
+      name,
+      role,
+      store,
+      branch,
+      lane,
+      lanes,
+      demo: store === demoStore,
+      settings: configuration,
+      iceServers,
+    });
   });
   app.get('/api/stores', master, (req, res) => {
     res.json(
-      all('SELECT id,name,lanes,enabled FROM stores ORDER BY rowid').map((s) => ({
+      all('SELECT id,name,lanes,enabled FROM stores WHERE id<>? ORDER BY rowid', demoStore).map((s) => ({
         ...s,
         online: live.count(s.id),
       }))
