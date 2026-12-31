@@ -2,6 +2,7 @@
 const find = (selector) => document.querySelector(selector);
 const form = find('#signin');
 const fields = form.elements;
+const maxLanes = fields.lane.max;
 const recent = find('#return-device');
 const params = new URLSearchParams(location.search);
 let demoLanes = Number(document.body.dataset.demoLanes);
@@ -10,7 +11,7 @@ const titles = { manager: '관리자 화면 열기', staff: '직원 화면 열�
 const deviceKey = () => (demo ? 'score-test.demo-device' : 'score-test.device');
 let role;
 function laneRange() {
-  fields.lane.max = demo ? demoLanes : 64;
+  fields.lane.max = demo ? demoLanes : maxLanes;
   find('#lane-label').textContent = demo ? `사대 번호 (1~${demoLanes})` : '사대 번호';
 }
 async function updateRange() {

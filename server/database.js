@@ -1,4 +1,14 @@
-import { check, code, label, defaults, examples, demoSeed, demoStore, sinchon } from './shared.js';
+import {
+  check,
+  code,
+  label,
+  defaults,
+  examples,
+  demoSeed,
+  demoStore,
+  sinchon,
+  validateLaneCount,
+} from './shared.js';
 import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
@@ -62,7 +72,7 @@ export async function database(dir) {
   async function addStore({ id, name, lanes, ownerPassword, lanePassword }, master) {
     code(id);
     name = label(name);
-    check(Number.isInteger(lanes) && lanes > 0 && lanes <= 64, '사대 수는 1~64개입니다.');
+    validateLaneCount(lanes);
     check(ownerPassword !== lanePassword, '관리자와 사대의 비밀번호를 다르게 설정하세요.');
     const owner = await hash(ownerPassword);
     const device = await hash(lanePassword);

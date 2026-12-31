@@ -21,6 +21,8 @@ import {
   dialog,
 } from './ui.js';
 
+const pageSize = 24;
+let pageIndex = 0;
 let lanes = [];
 const live = new Map();
 const status = { all: '전체', playing: '이용 중', paused: '일시정지', idle: '대기 중', offline: '미연결' };
@@ -62,14 +64,18 @@ function updateClock() {
   }
 }
 function summary() {
-  if (!cards()) return;
-  for (const [key, text] of Object.entries(status)) {
+  const counts = { all: lanes.length, playing: 0, paused: 0, idle: 0, offline: lanes.length };
+  for (const s of live.values()) {
+    if (s.lane > lanes.length) continue;
+    counts[s.status]++;
+    counts.offline--;
+  }
+  for (const key of Object.keys(status)) {
     const btn = $('[data-filter="' + key + '"]');
-    btn.querySelector('b').textContent = lanes.filter((n) => key === 'all' || get(n).status === key).length;
+    btn.querySelector('b').textContent = counts[key];
     btn.setAttribute('aria-pressed', String(key === filter));
   }
   $('#guide').hidden = !!live.size;
-  $('#no-match').hidden = !!$('#lanes article:not([hidden])');
   for (const btn of document.querySelectorAll('#actions button')) btn.disabled = !live.size;
 }
 function card(n) {
@@ -82,7 +88,6 @@ function card(n) {
   const locked = s.access === 'locked';
   const canStart = connected && !locked;
   const more = button('detail', locked && owner ? '잠금 설정' : '상세', 'sliders-horizontal');
-  el.hidden = filter !== 'all' && filter !== s.status;
   el.className = 'lane ' + s.status;
   const focused = el.contains(document.activeElement) ? document.activeElement.dataset.action : null;
   el.innerHTML = `<div class="row"><h2><span>${num(n)}</span>번 사대</h2>${badge(s.status)}</div>
@@ -110,15 +115,48 @@ function card(n) {
     }</footer>`;
   if (focused) el.querySelector('[data-action="' + CSS.escape(focused) + '"]')?.focus({ preventScroll: true });
 }
+function renderPage(grid) {
+  const query = $('#lane-search')?.value.trim();
+  const matches = lanes.filter(
+    (n) => (!query || n === Number(query)) && (filter === 'all' || get(n).status === filter)
+  );
+  const pages = Math.ceil(matches.length / pageSize);
+  pageIndex = Math.max(0, Math.min(pageIndex, pages - 1));
+  const first = pageIndex * pageSize;
+  const visible = matches.slice(first, first + pageSize);
+  if (grid.childElementCount !== visible.length || visible.some((n, i) => +grid.children[i].dataset.lane !== n)) {
+    grid.innerHTML = visible.map((n) => `<article data-lane="${n}" id="lane-${n}"></article>`).join('');
+  }
+  visible.forEach(card);
+  $('#no-match').hidden = !!visible.length;
+  $('#no-match').textContent = query ? '번호와 상태가 일치하는 사로가 없습니다.' : '해당 상태의 사대가 없습니다.';
+  if ($('#lane-pager')) {
+    $('#lane-pager').hidden = pages <= 1;
+    $('#lane-prev').disabled = !pageIndex;
+    $('#lane-next').disabled = pageIndex + 1 >= pages;
+    $('#lane-page').textContent = `${pageIndex + 1} / ${pages}`;
+  }
+}
 function refresh() {
-  if (cards()) {
-    lanes.forEach(card);
+  const grid = cards();
+  if (grid) {
+    renderPage(grid);
     summary();
   }
   updateClock();
   detailScores();
 }
+let refreshTimer;
+function queueRefresh() {
+  if (refreshTimer) return;
+  // Coalesce bursts from several lanes, including in a background manager tab.
+  refreshTimer = setTimeout(() => {
+    refreshTimer = null;
+    refresh();
+  }, 16);
+}
 export function dashboard() {
+  pageIndex = 0;
   lanes = Array.from({ length: me.lanes }, (_, i) => i + 1);
   for (const n of live.keys()) if (n > me.lanes) live.delete(n);
   actionBar(button('notice', '안내 메시지', 'megaphone') + button('batch', '일괄 제어', 'layers', 'primary'));
@@ -131,31 +169,74 @@ export function dashboard() {
       .join('')}</section>
     <div class="section-title"><h2>실시간 사대</h2><button data-action="join" class="plain">${icon('circle-help')} 연결 방법</button></div>
     <div id="guide">${icon('info')}<div>사대 컴퓨터에서 <b>사대 기기</b>로 로그인하세요.${owner ? ' 여기서 테스트할 사대를 새 탭으로 열 수도 있습니다.' : ''}</div></div>
-    <section id="lanes">${lanes.map((n) => `<article data-lane="${n}" id="lane-${n}"></article>`).join('')}</section>
-    <p class="empty" id="no-match" hidden>해당 상태의 사대가 없습니다.</p>`;
+    ${
+      lanes.length > pageSize
+        ? `<div class="lane-browser">
+      <input type="search" id="lane-search" inputmode="numeric" placeholder="사로 번호 검색" aria-label="사로 번호 검색">
+      <div id="lane-pager">
+        <button id="lane-prev" aria-label="이전 페이지">이전</button>
+        <span id="lane-page" aria-live="polite"></span>
+        <button id="lane-next" aria-label="다음 페이지">다음</button>
+      </div>
+    </div>`
+        : ''
+    }
+    <section id="lanes"></section>
+    <p class="empty" id="no-match" hidden></p>`;
+  if ($('#lane-search')) {
+    $('#lane-search').oninput = () => {
+      pageIndex = 0;
+      refresh();
+    };
+    $('#lane-prev').onclick = () => {
+      pageIndex--;
+      refresh();
+    };
+    $('#lane-next').onclick = () => {
+      pageIndex++;
+      refresh();
+    };
+  }
   refresh();
 }
 
 async function send(targets, action, args = {}) {
   if (!socket.connected) throw new Error('서버에 다시 연결한 후 시도하세요.');
-  const results = await Promise.all(
-    targets.map(async (snapshot) => {
-      const { lane, connection, version, revision } = snapshot;
-      try {
-        const result = await socket
-          .timeout(6000)
-          .emitWithAck('control', { lane, connection, version, revision, action, ...args });
-        if (result.ok) return null;
-        return lane + '번 ' + result.error;
-      } catch {
-        return lane + '번 응답 없음';
-      }
-    })
-  );
+  async function issue({ lane, connection, version, revision }) {
+    try {
+      const result = await socket
+        .timeout(6000)
+        .emitWithAck('control', { lane, connection, version, revision, action, ...args });
+      if (result.ok) return null;
+      return lane + '번 ' + result.error;
+    } catch {
+      return lane + '번 응답 없음';
+    }
+  }
+  // Keep browser requests bounded and stay below the server's per-socket rate limit.
+  const results = [];
+  const chunk = 16;
+  const progress = $('#batch-progress');
+  for (let i = 0; i < targets.length; i += chunk) {
+    if (i && (!dialog.open || !progress?.isConnected || !socket.connected)) {
+      toast(`${targets.length}개 중 ${i}개 전송 후 중단했습니다. 사대 상태를 확인하세요.`, true);
+      return;
+    }
+    if (progress && targets.length > chunk) progress.textContent = `사대에 적용 중 · ${i} / ${targets.length}`;
+    const start = Date.now();
+    results.push(...(await Promise.all(targets.slice(i, i + chunk).map(issue))));
+    if (i + chunk < targets.length) {
+      const delay = 400 - (Date.now() - start);
+      if (delay > 0) await new Promise((resolve) => setTimeout(resolve, delay));
+    }
+  }
   const errors = results.filter(Boolean);
   if (errors.length) {
     if (targets.length === 1) throw new Error(errors[0]);
-    toast(targets.length - errors.length + '개 적용 · ' + errors.join(' / '), true);
+    toast(
+      `${targets.length - errors.length}개 적용 · ${errors.length}개 실패 · ${errors.slice(0, 3).join(' / ')}`,
+      true
+    );
   } else
     toast(
       (targets.length === 1 ? targets[0].lane + '번 사대' : targets.length + '개 사대') +
@@ -246,15 +327,17 @@ function batch(notice) {
     notice ? '안내 메시지' : '일괄 제어',
     (notice ? '' : select('action', '제어할 기능', choices, 'start')) +
       `<div id="command" class="stack"></div><div class="row"><b>대상 사대</b><label class="check"><input id="all" type="checkbox">전체 선택</label></div>
+    <small id="batch-progress" role="status">${lanes.length > pageSize ? '전체 페이지에서 연결된 사대를 표시합니다.' : ''}</small>
     <div class="choices">${states.map((s) => `<label class="check"><input type="checkbox" name="targets" value="${s.lane}">${num(s.lane)}번 · ${status[s.status]}</label>`).join('')}</div>`,
     '적용하기',
     async (data) => {
       const action = notice ? 'notice' : data.action;
-      const list = new FormData(form).getAll('targets').map(Number);
-      if (!list.length) throw new Error('사대를 선택하세요.');
-      if (action === 'stop' && !confirm(list.join(', ') + '번 사대의 경기를 종료할까요?')) return true;
+      const list = new Set(new FormData(form).getAll('targets').map(Number));
+      if (!list.size) throw new Error('사대를 선택하세요.');
+      const names = list.size > 12 ? `선택한 ${list.size}개 사대` : [...list].join(', ') + '번 사대';
+      if (action === 'stop' && !confirm(names + '의 경기를 종료할까요?')) return true;
       await send(
-        states.filter((s) => list.includes(s.lane)),
+        states.filter((s) => list.has(s.lane)),
         action,
         args(action, data)
       );
@@ -397,6 +480,7 @@ export function init() {
     if (!btn || btn.disabled) return;
     if (btn.dataset.filter) {
       filter = btn.dataset.filter;
+      pageIndex = 0;
       refresh();
       return;
     }
@@ -447,9 +531,11 @@ export function init() {
   socket.on('lane', (s) => {
     const previous = get(s.lane);
     live.set(s.lane, s);
-    card(s.lane);
-    summary();
-    updateClock();
+    if (previous.status !== s.status) queueRefresh();
+    else if ($('#lane-' + s.lane)) {
+      card(s.lane);
+      updateClock();
+    }
     if (detailLane === s.lane && dialog.open) {
       if ((previous.status === 'idle') !== (s.status === 'idle')) dialog.close();
       else detailScores();
@@ -457,7 +543,7 @@ export function init() {
   });
   socket.on('offline', (n) => {
     live.delete(n);
-    refresh();
+    queueRefresh();
   });
   setInterval(updateClock, 500);
 }

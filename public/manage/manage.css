@@ -43,6 +43,13 @@ main{max-width:1500px;margin:0 auto;padding:36px clamp(20px,3.4vw,56px) 60px}
 .section-title .ico{width:16px}
 #guide{background:#e7eef8;color:#365471;font-size:14px;padding:13px 18px;border-radius:10px;margin-bottom:18px}
 #lanes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px}
+.lane-browser,#lane-pager{display:flex;align-items:center;gap:10px}
+.lane-browser{justify-content:space-between;flex-wrap:wrap;margin-bottom:16px}
+.lane-browser #lane-search{width:220px;height:42px;font-size:16px}
+#lane-pager{margin-left:auto}
+#lane-pager button{padding-inline:13px;font-size:14px}
+#lane-page{min-width:56px;text-align:center;font-size:14px;font-weight:620}
+@media(max-width:520px){.lane-browser #lane-search{width:100%}#lane-pager{width:100%;justify-content:space-between}}
 .lane{padding:22px;display:flex;flex-direction:column;min-height:239px;position:relative}
 .lane.playing{border-color:#94dace}
 .lane h2{font-size:17px}
@@ -85,8 +92,8 @@ progress::-webkit-progress-value{background:var(--tone,var(--green));border-radi
 .lane-count label{font-size:21px;font-weight:700;letter-spacing:-.038em}
 .lane-count p{font-size:14px;line-height:1.6;margin-top:7px}
 .count-input{display:flex;align-items:center;gap:9px;font-weight:600}
-.count-input input[type=number]{width:88px;text-align:center;font-size:18px;font-weight:650}
-@media(max-width:520px){.lane-count{grid-template-columns:1fr;gap:12px}.count-input input[type=number]{width:110px}}
+.count-input input[type=number]{width:110px;text-align:center;font-size:18px;font-weight:650}
+@media(max-width:520px){.lane-count{grid-template-columns:1fr;gap:12px}}
 hr{border:none;height:1px;background:var(--line);margin:6px 0}
 dialog{border:none;color:var(--ink);border-radius:20px;width:min(94vw,480px);padding:0;box-shadow:0 24px 70px #07182933;max-height:92svh}
 dialog::backdrop{background:#0a1f3977;backdrop-filter:blur(3px)}
@@ -104,6 +111,7 @@ dialog::backdrop{background:#0a1f3977;backdrop-filter:blur(3px)}
 .toolbox button{padding:0 8px}
 .choices{max-height:201px;overflow:auto}
 .choices label:has(:disabled){opacity:.45}
+#batch-progress:empty{display:none}
 #scores:empty{display:none}
 .score-grid{display:grid;max-height:225px;overflow:auto;gap:4px}
 .score-grid>div{display:flex;align-items:center;gap:3px}

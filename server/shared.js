@@ -30,10 +30,18 @@ export const examples = [
 }));
 export const defaults = { mode: '6', language: 'ko', ads: true, seconds: 45, camera: false };
 export const sinchon = { id: 'sinchon', name: '신촌로빈훗 본점', lanes: 10 };
+export const maxLanes = 1024;
+
+export function validateLaneCount(lanes) {
+  check(
+    Number.isInteger(lanes) && lanes >= 1 && lanes <= maxLanes,
+    `사로 수는 1~${maxLanes} 사이의 정수로 입력하세요.`
+  );
+}
 
 export function storeSettings(body, user) {
   const { mode, language, ads, camera, seconds, lanes = user.lanes } = { ...JSON.parse(user.settings), ...body };
-  check(Number.isInteger(lanes) && lanes >= 1 && lanes <= 64, '사로 수는 1~64 사이의 정수로 입력하세요.');
+  validateLaneCount(lanes);
   check(
     body.previousLanes === undefined || body.previousLanes === user.lanes,
     '다른 기기에서 사로 수를 변경했습니다. 매장 설정을 다시 열어 주세요.',

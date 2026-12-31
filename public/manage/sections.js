@@ -168,9 +168,9 @@ export function settings() {
   box.innerHTML = `<form class="panel stack">
     <div class="lane-count">
       <div><label for="lane-count">사로 수</label>
-      <p id="lane-hint">1~64개까지 설정할 수 있습니다. 사로 수를 줄이려면 제외할 사로에서 먼저 로그아웃하세요.</p></div>
+      <p id="lane-hint">1개부터 ${me.maxLanes.toLocaleString('ko-KR')}개까지 설정할 수 있습니다. 사로 수를 줄이려면 제외할 사로에서 먼저 로그아웃하세요.</p></div>
       <div class="count-input"><input id="lane-count" name="lanes" type="number" inputmode="numeric"
-        required min="1" max="64" step="1" value="${me.lanes}" aria-describedby="lane-hint"><span>개</span></div>
+        required min="1" max="${me.maxLanes}" step="1" value="${me.lanes}" aria-describedby="lane-hint"><span>개</span></div>
     </div>
     <hr>
     <h2>점수판 기본값</h2><p>대기 중인 사대에 적용합니다. 진행 중인 경기는 종료 후 적용됩니다.</p>
@@ -267,7 +267,7 @@ export async function stores() {
       '매장 등록',
       input('name', '매장 이름') +
         input('id', '매장 코드', 'text', '', 'required maxlength="32" placeholder="영문 소문자, 숫자, -, _"') +
-        input('lanes', '사로 수', 'number', 6, 'required min="1" max="64"') +
+        input('lanes', '사로 수', 'number', 6, `required min="1" max="${me.maxLanes}" inputmode="numeric"`) +
         password('ownerPassword', '매장 관리자 비밀번호') +
         password('lanePassword', '사대 기기 비밀번호'),
       '등록하기',

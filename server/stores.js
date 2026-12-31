@@ -1,5 +1,5 @@
 import multer from 'multer';
-import { code, label, check, changeGames, demoStore, storeSettings, occupiedLanes } from './shared.js';
+import { code, label, check, changeGames, demoStore, storeSettings, occupiedLanes, maxLanes } from './shared.js';
 import { permit } from './auth.js';
 
 export function stores(app, data, live) {
@@ -20,6 +20,7 @@ export function stores(app, data, live) {
       branch,
       lane,
       lanes,
+      maxLanes,
       demo: store === demoStore,
       settings: configuration,
       iceServers,

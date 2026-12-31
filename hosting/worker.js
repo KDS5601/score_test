@@ -1,7 +1,7 @@
 // HTTP service for the hosted test site. The Node edition uses Socket.IO instead.
 import { check, code, label, defaults, examples, changeGames, commandFor } from '../server/shared.js';
 import { demoStore, demoSeed, demoLogin, loginPage, checkDemoWrite } from '../server/shared.js';
-import { sinchon, storeSettings, occupiedLanes } from '../server/shared.js';
+import { sinchon, storeSettings, occupiedLanes, maxLanes, validateLaneCount } from '../server/shared.js';
 import { live, lease } from './live.js';
 
 const encode = (text) => new TextEncoder().encode(text);
@@ -227,6 +227,7 @@ async function serve(req, env, assets) {
       name,
       branch,
       lanes,
+      maxLanes,
       demo: store === demoStore,
       settings,
       relay: false,
@@ -257,12 +258,8 @@ async function serve(req, env, assets) {
     permit('master');
     const id = code(body.id),
       title = label(body.name);
-    check(
-      Number.isInteger(body.lanes) &&
-        body.lanes > 0 &&
-        body.lanes <= 64 &&
-        body.ownerPassword !== body.lanePassword
-    );
+    validateLaneCount(body.lanes);
+    check(body.ownerPassword !== body.lanePassword, '관리자와 사대의 비밀번호를 다르게 설정하세요.');
     check(!(await one('SELECT 1 FROM stores WHERE id=?', id)), '이미 등록한 매장입니다.', 409);
     const owner = await verifier(body.ownerPassword),
       device = await verifier(body.lanePassword);
