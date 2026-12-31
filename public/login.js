@@ -9,9 +9,7 @@ function setRole(value) {
   find('h1').textContent = value === 'master' ? '본사 관리자 로그인' : '매장 로그인';
   find('.tabs').hidden = value === 'master';
   find('#switch').innerHTML =
-    value === 'master'
-      ? RH.icon('arrow-left') + '매장 로그인으로'
-      : RH.icon('shield-check') + '본사 관리자 로그인';
+    value === 'master' ? '매장 로그인으로' : RH.icon('shield-check') + '본사 관리자 로그인';
   for (const b of document.querySelectorAll('[data-role]'))
     b.setAttribute('aria-pressed', String(b.dataset.role === value));
   for (const [key, visible] of Object.entries({

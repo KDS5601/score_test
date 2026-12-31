@@ -327,8 +327,8 @@ function detail(n, video) {
       .filter(([id]) => id !== 'restore' || s.restore)
       .map(([id, ico]) => button(id, control[id], ico))
       .join('')}
-    ${camera ? button('video', '과녁 카메라', 'video') + button('relay', '저속 중계', 'radio') : ''}</div>
-    ${camera ? '<small>저속 중계는 과녁 사진을 초당 한 장씩 서버를 통해 전송합니다. 사진은 저장하지 않습니다.</small>' : ''}
+    ${camera ? button('video', '과녁 카메라', 'video') + (me.relay === false ? '' : button('relay', '저속 중계', 'radio')) : ''}</div>
+    ${camera && me.relay !== false ? '<small>저속 중계는 과녁 사진을 초당 한 장씩 서버를 통해 전송합니다. 사진은 저장하지 않습니다.</small>' : ''}
     <div id="watch" hidden><video autoplay playsinline muted hidden></video><img alt="과녁" hidden><small>연결 중…</small></div>`
   );
   detailScores();
@@ -369,7 +369,7 @@ export function init() {
       if ($('#watch')) {
         $('#watch video').srcObject = null;
         $('#watch').hidden = $('#watch img').hidden = $('#watch video').hidden = true;
-        $('[data-action=relay]').textContent = '저속 중계';
+        if ($('[data-action=relay]')) $('[data-action=relay]').textContent = '저속 중계';
         $('[data-action=video]').textContent = '과녁 카메라';
       }
     },

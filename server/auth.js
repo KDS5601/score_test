@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { rateLimit } from 'express-rate-limit';
-import { matches, secret, check, code } from './database.js';
+import { matches, secret } from './database.js';
+import { check, code } from './shared.js';
 
 const digest = (value) => createHash('sha256').update(value).digest('hex');
 const day = 86400000;

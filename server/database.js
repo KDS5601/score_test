@@ -1,3 +1,4 @@
+import { check, code, label, defaults, examples } from './shared.js';
 import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
@@ -6,20 +7,6 @@ import { join } from 'node:path';
 
 const derive = promisify(scrypt);
 export const secret = () => randomBytes(24).toString('base64url');
-export function check(ok, message = '입력값을 확인해 주세요.', status = 400) {
-  if (!ok) throw Object.assign(new Error(message), { status });
-}
-export function label(value, max = 40) {
-  check(typeof value === 'string' && value.trim().length > 0 && value.length <= max);
-  return value.trim();
-}
-export function code(value) {
-  check(
-    typeof value === 'string' && /^[a-z0-9_-]{2,32}$/.test(value),
-    '영문 소문자, 숫자, -, _를 2~32자로 입력하세요.'
-  );
-  return value;
-}
 async function hash(password, salt = secret()) {
   check(
     typeof password === 'string' && password.length >= 10 && password.length <= 128,
@@ -32,24 +19,6 @@ export async function matches(password, encoded) {
   const result = await hash(password, encoded.split('.')[0]);
   return timingSafeEqual(Buffer.from(result), Buffer.from(encoded));
 }
-
-const examples = [
-  ['target', '목표 점수 도전', '설정된 목표 점수에 도전', 'none'],
-  ['speed', '스피드 챌린지', '제한 시간 안에 최고 점수 도전', 'game'],
-  ['free', '자유 점수전', '이벤트 과녁의 점수를 자유롭게 입력', 'end'],
-].map(([id, name, description, scope]) => ({
-  id,
-  name,
-  description,
-  scope,
-  ends: 3,
-  shots: 6,
-  seconds: scope === 'end' ? 60 : 180,
-  high: id === 'free',
-  decimal: id === 'free',
-  version: 1,
-}));
-const defaults = { mode: '6', language: 'ko', ads: true, seconds: 45, camera: false };
 
 export async function database(dir) {
   mkdirSync(dir, { recursive: true, mode: 0o700 });

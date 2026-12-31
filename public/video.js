@@ -19,7 +19,16 @@ function videoLink(socket, config, onStream, onClose, onFrame) {
   function begin(id, relay) {
     close(false);
     call = id;
-    timeout = setTimeout(() => close(true, '영상 연결이 지연됩니다. 저속 중계를 사용해 보세요.'), 15000);
+    timeout = setTimeout(
+      () =>
+        close(
+          true,
+          config().relay === false
+            ? '이 네트워크에서 과녁 카메라에 직접 연결할 수 없습니다.'
+            : '영상 연결이 지연됩니다. 저속 중계를 사용해 보세요.'
+        ),
+      15000
+    );
     if (relay) return;
     const pc = (peer = new RTCPeerConnection({ iceServers: config().iceServers }));
     pc.onicecandidate = (e) => {

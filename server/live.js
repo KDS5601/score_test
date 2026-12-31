@@ -1,3 +1,4 @@
+import { commandFor } from './shared.js';
 import { Server } from 'socket.io';
 import { sameSite } from './auth.js';
 
@@ -143,57 +144,10 @@ export function realtime(server, data, lookup) {
           (action === 'edit' && version !== board.state.version)
         )
           return fail('사대 상태가 바뀌었습니다. 다시 확인하세요.');
-        if (
-          ![
-            'start',
-            'pause',
-            'resume',
-            'stop',
-            'restore',
-            'notice',
-            'time',
-            'access',
-            'edit',
-            'language',
-            'slides',
-          ].includes(action)
-        )
-          return fail('지원하지 않는 명령입니다.');
-        if (role !== 'owner' && ['access', 'edit', 'slides'].includes(action))
-          return fail('매장 관리자 권한이 필요합니다.');
-        const command = { action, version, revision, expires: Date.now() + 4000 };
-        if (action === 'start') {
-          const library = JSON.parse(get('SELECT library FROM stores WHERE id=?', store).library);
-          command.game = library.games.find((g) => g.id === request.mode);
-          if (!command.game && !['3', '6', 'ranking'].includes(request.mode))
-            return fail('경기 방식을 다시 선택하세요.');
-          command.mode = command.game ? 'custom' : request.mode;
-          if (!Number.isInteger(request.minutes) || request.minutes < 0 || request.minutes > 720)
-            return fail('시간을 확인하세요.');
-          command.minutes = request.minutes;
-        }
-        if (action === 'notice') {
-          if (typeof request.value !== 'string' || !request.value.trim() || request.value.length > 120)
-            return fail('안내 문구는 1~120자로 입력하세요.');
-          command.value = request.value.trim();
-        }
-        if (action === 'time' && Number.isInteger(request.value) && Math.abs(request.value) <= 720)
-          command.value = request.value;
-        if (action === 'access' && ['free', 'staff', 'locked'].includes(request.value))
-          command.value = request.value;
-        if (action === 'slides' && typeof request.value === 'boolean') command.value = request.value;
-        if (action === 'language' && ['ko', 'en', 'zh', 'ja'].includes(request.value))
-          command.value = request.value;
-        if (
-          action === 'edit' &&
-          Number.isInteger(request.row) &&
-          Number.isInteger(request.shot) &&
-          typeof request.value === 'string' &&
-          request.value.length <= 16
-        )
-          Object.assign(command, { row: request.row, shot: request.shot, value: request.value });
-        if (['time', 'access', 'language', 'slides', 'edit'].includes(action) && command.value === undefined)
-          return fail('입력값을 확인하세요.');
+        const command = commandFor(request, role, () =>
+          JSON.parse(get('SELECT library FROM stores WHERE id=?', store).library)
+        );
+        if (command.error) return fail(command.error);
         board.pending = true;
         try {
           const result = await board.timeout(4500).emitWithAck('control', command);

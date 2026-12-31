@@ -1,29 +1,6 @@
 import multer from 'multer';
-import { randomUUID } from 'node:crypto';
-import { code, label, check } from './database.js';
+import { code, label, check, changeGames } from './shared.js';
 import { permit } from './auth.js';
-
-function preset(game) {
-  const { name, description, shots, ends, scope, seconds, high, decimal } = game;
-  check(
-    typeof description === 'string' &&
-      description.length <= 512 &&
-      Number.isInteger(shots) &&
-      shots >= 1 &&
-      shots <= 8 &&
-      Number.isInteger(ends) &&
-      ends > 0 &&
-      ends <= 9999 &&
-      ['none', 'game', 'end'].includes(scope) &&
-      Number.isInteger(seconds) &&
-      seconds >= 1 &&
-      seconds < 6000 &&
-      typeof high === 'boolean' &&
-      typeof decimal === 'boolean',
-    '경기 설정을 확인하세요.'
-  );
-  return { name: label(name, 128), description, shots, ends, scope, seconds, high, decimal };
-}
 
 export function stores(app, data, live) {
   const { get, run, all, hash, atomic } = data;
@@ -110,36 +87,14 @@ export function stores(app, data, live) {
 
   app.post('/api/sync', permit('owner', 'staff', 'lane'), (req, res) => {
     const { store, role } = req.user;
-    const { op, game, revision } = req.body;
+    const { op, revision } = req.body;
     const library = JSON.parse(get('SELECT library FROM stores WHERE id=?', store).library);
     if (op === 'read') {
       if (revision === library.revision) return res.status(204).end();
       return res.json(library);
     }
     check(role === 'owner', '매장 관리자만 게임 목록을 수정할 수 있습니다.', 403);
-    check(['save', 'delete', 'move'].includes(op) && game);
-    const list = library.games;
-    const index = list.findIndex((item) => item.id === game.id);
-    const create = !game.id && op === 'save';
-    check(
-      create || (index >= 0 && game.version === list[index].version),
-      '목록이 변경되었습니다. 다시 확인하세요.',
-      409
-    );
-    library.revision++;
-    if (op === 'delete') list.splice(index, 1);
-    if (op === 'move') {
-      check([-1, 1].includes(req.body.step) && list[index + req.body.step]);
-      list.splice(index + req.body.step, 0, ...list.splice(index, 1));
-    }
-    if (op === 'save') {
-      check(!create || list.length < 100, '최대 100개까지 등록할 수 있습니다.');
-      list[create ? list.length : index] = {
-        ...preset(game),
-        id: create ? randomUUID() : game.id,
-        version: library.revision,
-      };
-    }
+    changeGames(library, req.body);
     run('UPDATE stores SET library=? WHERE id=?', JSON.stringify(library), store);
     notify(store, 'games');
     res.json(library);
