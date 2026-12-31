@@ -59,6 +59,8 @@ test(
     const lane = await login('lane', laneKey);
     const input = { id: 'east', name: '동쪽', lanes: 3, ownerPassword: randomUUID(), lanePassword: randomUUID() };
     assert.equal((await request('stores', a, input)).status, 403);
+    assert.equal((await request('stores', master, { ...input, id: 'large', lanes: 1025 })).status, 400);
+    assert.equal((await request('stores', master, { ...input, id: 'large', lanes: 1024 })).status, 200);
     assert.equal((await request('stores', master, input)).status, 200);
     const b = await login('manager', input.ownerPassword, input.id);
     assert.equal((await request('me')).status, 401);
@@ -97,12 +99,16 @@ test(
       const profile = async (user) => (await request('me', user)).json();
       assert.equal((await profile(a)).lanes, 10);
       assert.equal((await update(staff, 5)).status, 403);
-      assert.equal((await update(a, 65)).status, 400);
-      const station = await request('open', a, { lane: 10 });
+      assert.equal((await update(a, 65)).status, 200);
+      assert.equal((await update(a, 1024)).status, 200);
+      assert.equal((await update(a, 1025)).status, 400);
+      assert.equal((await profile(staff)).lanes, 1024);
+      assert.equal((await request('open', a, { lane: 1025 })).status, 400);
+      const station = await request('open', a, { lane: 1024 });
       const device = { ...(await station.json()), cookie: station.headers.get('set-cookie').split(';')[0] };
       const client = await connect(device);
       assert.equal((await update(a, 9)).status, 409);
-      assert.equal((await profile(device)).lane, 10);
+      assert.equal((await profile(device)).lane, 1024);
       const left = once(manager, 'offline');
       client.close();
       await left;
@@ -110,8 +116,9 @@ test(
       assert.equal((await request('open', a, { lane: 10 })).status, 400);
       assert.equal((await profile(staff)).lanes, 9);
       assert.equal((await profile(b)).lanes, 3);
-      assert.equal((await update(a, 10)).status, 200);
+      assert.equal((await update(a, 1024)).status, 200);
       assert.equal((await request('me', device)).status, 401);
+      assert.equal((await update(a, 10)).status, 200);
     });
     const state = {
       lane: 3,

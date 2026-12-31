@@ -101,6 +101,27 @@ test('hosted HTTP transport enforces login, guards commands, handles duplicate l
   await live(lane, 'poll', { state });
   const first = (await live(staff, 'poll')).states[0];
   const request = { ...first, action: 'start', minutes: 0 };
+  await t.test('create and resize stores up to 1024 lanes and operate the last lane', async () => {
+    const master = await login('master');
+    const shop = { id: 'large', name: '대형 매장', ownerPassword: pw + 'a', lanePassword: pw + 'b' };
+    assert.equal((await call('api/stores', master, { ...shop, lanes: 1025 })).status, 400);
+    assert.equal((await call('api/stores', master, { ...shop, lanes: 1024 })).status, 200);
+    const stores = await (await call('api/stores', master)).json();
+    assert.equal(stores.find((s) => s.id === shop.id).lanes, 1024);
+    assert.equal((await call('api/settings', owner, { lanes: 65 })).status, 200);
+    assert.equal((await call('api/settings', owner, { lanes: 1024 })).status, 200);
+    assert.equal((await call('api/open', owner, { lane: 1025 })).status, 400);
+    const last = await login('lane', false, 1024);
+    assert.match(await (await call('board/', last)).text(), /sinchon\.1024/);
+    await live(last, 'poll', { state });
+    const top = (await live(staff, 'poll')).states.find((s) => s.lane === 1024);
+    const { key } = await live(staff, 'control', { request: { ...top, action: 'start', minutes: 0 } });
+    assert.ok(key);
+    assert.equal((await live(last, 'poll')).control.key, key);
+    assert.equal((await call('api/settings', owner, { lanes: 1023 })).status, 409);
+    await live(last, 'leave');
+    assert.equal((await call('api/settings', owner, { lanes: 10 })).status, 200);
+  });
   await t.test(
     'owners change lane count, protect connected lanes and retire removed device sessions',
     async () => {
@@ -109,7 +130,7 @@ test('hosted HTTP transport enforces login, guards commands, handles duplicate l
       assert.equal((await profile(owner)).branch, '신촌로빈훗 본점');
       assert.equal((await call('api/settings', staff, { lanes: 8 })).status, 403);
       assert.equal((await call('api/settings', lane, { lanes: 8 })).status, 403);
-      for (const lanes of [0, -1, 1.2, 65, '10', null])
+      for (const lanes of [0, -1, 1.2, 1025, '10', null])
         assert.equal((await call('api/settings', owner, { lanes })).status, 400);
       const last = await login('lane', false, 10);
       await live(last, 'poll', { state });
@@ -147,13 +168,14 @@ test('hosted HTTP transport enforces login, guards commands, handles duplicate l
     assert.equal((await call('api/ads', manager, {})).status, 403);
     assert.equal((await call('api/open', employee, { lane: 2 })).status, 403);
     assert.equal((await call('api/open', manager, { lane: 2 })).status, 200);
-    assert.equal((await call('api/settings', manager, { lanes: 12 })).status, 200);
-    assert.match(await (await call('')).text(), /data-demo-lanes="12"/);
-    assert.equal((await (await call('api/demo-lanes')).json()).lanes, 12);
+    assert.equal((await call('api/settings', manager, { lanes: 1024 })).status, 200);
+    assert.match(await (await call('')).text(), /data-demo-lanes="1024"/);
+    assert.equal((await (await call('api/demo-lanes')).json()).lanes, 1024);
+    assert.equal((await call('api/demo', null, { role: 'lane', lane: 1025 })).status, 400);
     assert.equal((await (await call('api/me', owner)).json()).lanes, 10);
-    assert.equal((await (await call('api/me', employee)).json()).lanes, 12);
-    const extra = await login('lane', true, 12);
-    assert.equal((await (await call('api/me', extra)).json()).lane, 12);
+    assert.equal((await (await call('api/me', employee)).json()).lanes, 1024);
+    const extra = await login('lane', true, 1024);
+    assert.equal((await (await call('api/me', extra)).json()).lane, 1024);
     assert.equal((await call('api/settings', manager, { lanes: 6 })).status, 200);
     assert.equal((await call('api/demo', null, { role: 'lane', lane: 7 })).status, 400);
     assert.match(await (await call('')).text(), /data-demo-lanes="6"/);

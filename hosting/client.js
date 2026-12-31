@@ -40,9 +40,13 @@ window.io = () => {
       for (const s of list) known.set(s.lane, s);
       dispatch('snapshot', list, now);
     } else {
-      for (const value of list) accept(value);
+      const online = new Set();
+      for (const value of list) {
+        online.add(value.lane);
+        accept(value);
+      }
       for (const lane of known.keys())
-        if (!list.some((s) => s.lane === lane)) {
+        if (!online.has(lane)) {
           known.delete(lane);
           dispatch('offline', lane);
         }
