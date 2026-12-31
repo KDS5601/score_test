@@ -1,0 +1,32 @@
+.login{display:grid;grid-template-columns:1fr 1fr;min-height:100svh}
+.art{background:radial-gradient(ellipse at 43% 51%,#0c4053,#0a233c 54%,#091b30 90%);position:relative;isolation:isolate;overflow:hidden;display:flex;flex-direction:column;justify-content:space-between;padding:clamp(34px,4.5vw,92px)}
+.art:before{content:'';position:absolute;inset:0;z-index:-2;background-image:linear-gradient(#b3e6ff09 1px,transparent 1px),linear-gradient(90deg,#b3e6ff09 1px,transparent 1px);background-size:52px 52px;mask-image:radial-gradient(ellipse at center,#000,transparent 90%)}
+.target{position:absolute;top:49%;left:50%;width:min(100%,82svh);transform:translate(-50%,-50%);z-index:-1}
+.art-caption{display:flex;align-items:center;gap:18px;font-size:11px;color:#81a0b3;letter-spacing:.17em;font-weight:600}
+.art-caption span{color:#8cdbc9}
+.art-caption:after{content:'';height:1px;background:#335064;flex:1}
+main{display:grid;place-items:center;padding:48px 28px}
+.login-form{width:min(100%,395px)}
+h1{margin:16px 0 28px;font-size:34px}
+.tabs{margin-bottom:27px}
+.tabs button{height:44px}
+form{display:grid;gap:20px}
+#signin input{height:50px;padding:0 16px;font-size:16px}
+.password{position:relative}
+#signin [name=password]{padding-right:50px}
+#reveal{position:absolute;right:5px;top:5px;background:transparent;border:none;color:var(--sub);width:40px}
+#signin .primary{height:53px;font-size:17px;gap:10px;margin-top:8px}
+#switch,#return-device{display:flex;border:0;color:var(--sub);background:transparent;font-weight:550;margin:18px auto 0;font-size:14px}
+#switch:hover,#return-device{color:var(--green)}
+#switch .ico{width:16px}
+@media(max-width:800px){
+  .login{grid-template-columns:1fr;grid-template-rows:clamp(106px,17svh,160px) 1fr}
+  main{padding:32px 24px;align-items:start}
+  .art{justify-content:center;padding:0 max(6%,(100vw - 395px) / 2)}
+  .art-caption{display:none}
+  .target{width:320px;left:91%;top:67%;opacity:.74}
+  .brand{font-size:19px;gap:5px}
+  h1{font-size:27px;margin:12px 0 22px}
+  form{gap:16px}
+  .tabs button{padding:0 9px;font-size:14px}
+}

@@ -1,0 +1,19 @@
+#station { position:fixed; bottom:0; right:1vw; z-index:12; display:flex; gap:8px; align-items:center; font-size:clamp(11px,1vw,18px); }
+#station button { background:#071328ed; padding:.28em .65em; color:#7ae1cd; border:0; border-radius:5px; }
+#station-time,#station #sharing,#station .down { color:#ffc978; }
+#station-info { background:#11283f; color:white; border:1px solid #36839c; border-radius:14px; padding:26px; }
+#station-info h2 { margin:0; }
+#station-info button { border:none; background:#22435d; border-radius:6px; padding:10px 18px; }
+#station-info::backdrop { background:#020f1fcc; }
+#notice { position:fixed; z-index:14; top:9%; left:50%; transform:translateX(-50%); width:max-content; max-width:90%; padding:.75em 1.2em; border-radius:12px; background:#bceafe; color:#052340; font-size:clamp(20px,2vw,48px); font-weight:700; text-align:center; overflow-wrap:anywhere; box-shadow:0 6px 30px #0005; }
+#station-lock { position:fixed; inset:0; display:grid; place-content:center; background:#071328f5; color:var(--accent); text-align:center; font-size:3vw; z-index:10; }
+#station-lock p { font-size:.65em; color:var(--secondary); }
+#game:not([data-access=free])[data-access] :is(#restore,.play-controls,#mode,.start-panel>*) { visibility:hidden; }
+#game[data-access=staff] .start-panel::before { position:absolute; inset:0; display:grid; place-items:center; content:"직원이 경기를 시작합니다"; font-size:2.3cqw; color:#a7e8ff; }
+#custom-settings[data-view=locked] #editing-note { visibility:visible; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+#settings-title { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+@media (orientation:portrait) {
+  #station { font-size:10px; gap:2px; }
+  #station:has(#sharing:not([hidden])) { bottom:4cqw; }
+  #game[data-access=staff] .start-panel::before { font-size:5cqw; }
+}

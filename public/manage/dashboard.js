@@ -1,0 +1,460 @@
+import {
+  $,
+  api,
+  icon,
+  esc,
+  me,
+  owner,
+  socket,
+  button,
+  modal,
+  toast,
+  failure,
+  num,
+  clock,
+  languages,
+  access,
+  input,
+  select,
+  actionBar,
+  page,
+  dialog,
+} from './ui.js';
+
+const lanes = Array.from({ length: me.lanes || 0 }, (_, i) => i + 1);
+const live = new Map();
+const status = { all: '전체', playing: '이용 중', paused: '일시정지', idle: '대기 중', offline: '미연결' };
+const symbols = ['target', 'circle-play', 'circle-pause', 'circle-check', 'unplug'];
+const control = {
+  start: '경기 시작',
+  pause: '일시정지',
+  resume: '재개',
+  stop: '경기 종료',
+  restore: '직전 경기 복구',
+  notice: '메시지 보내기',
+  access: '조작 권한',
+  time: '이용 시간 변경',
+  language: '언어 변경',
+  edit: '점수 수정',
+  slides: '대기 화면',
+};
+const permission = owner ? ['access', 'edit', 'slides'] : [];
+let filter = 'all',
+  clockOffset = 0,
+  presets = [],
+  detailLane;
+const get = (n) => live.get(n) || { lane: n, status: 'offline' };
+const isOnline = (n) => get(n).status !== 'offline';
+const cards = () => $('#lanes');
+const badge = (s) => `<span class="tag ${s}">${status[s]}</span>`;
+const defaultMode = () => me.settings.mode;
+export async function updateGames() {
+  presets = (await api('sync', { op: 'read' })).games;
+}
+
+function time(state) {
+  return state.elapsed + (state.status === 'playing' ? Math.max(0, Date.now() + clockOffset - state.at) : 0);
+}
+function updateClock() {
+  for (const el of document.querySelectorAll('[data-clock]')) {
+    const s = get(+el.dataset.clock);
+    el.textContent = s.allowance ? clock(s.allowance - time(s)) : clock(time(s));
+  }
+}
+function summary() {
+  if (!cards()) return;
+  for (const [key, text] of Object.entries(status)) {
+    const btn = $('[data-filter="' + key + '"]');
+    btn.querySelector('b').textContent = lanes.filter((n) => key === 'all' || get(n).status === key).length;
+    btn.setAttribute('aria-pressed', String(key === filter));
+  }
+  $('#guide').hidden = !!live.size;
+  $('#no-match').hidden = !!$('#lanes article:not([hidden])');
+  for (const btn of document.querySelectorAll('#actions button')) btn.disabled = !live.size;
+}
+function card(n) {
+  const el = $('#lane-' + n);
+  if (!el) return;
+  const s = get(n);
+  const active = ['playing', 'paused'].includes(s.status);
+  const paused = s.status === 'paused';
+  const connected = isOnline(n);
+  const locked = s.access === 'locked';
+  const canStart = connected && !locked;
+  const more = button('detail', locked && owner ? '잠금 설정' : '상세', 'sliders-horizontal');
+  el.hidden = filter !== 'all' && filter !== s.status;
+  el.className = 'lane ' + s.status;
+  const focused = el.contains(document.activeElement) ? document.activeElement.dataset.action : null;
+  el.innerHTML = `<div class="row"><h2><span>${num(n)}</span>번 사대</h2>${badge(s.status)}</div>
+    ${
+      active
+        ? `<div class="metrics"><div><small>${esc(s.title)}</small><strong>${esc(s.score)}<small> / ${esc(s.maximum)}점</small></strong></div>
+    <div><small>${s.allowance ? '남은 시간' : '경과 시간'}</small><strong data-clock="${n}"></strong></div></div>
+    <div class="end"><progress value="${Number(s.end)}" max="${Number(s.ends)}"></progress>${s.done ? '경기 완료' : s.expired ? '시간 종료' : esc(s.end) + ' / ' + esc(s.ends) + ' 엔드'}</div>`
+        : `<div class="waiting">${icon(!connected ? 'monitor-off' : locked ? 'lock-keyhole' : 'target')}
+      <div>${!connected ? '연결된 기기가 없습니다' : locked ? '사대 잠금 중' : esc(s.title) + ' · ' + esc(access[s.access]) + ' 모드'}</div></div>`
+    }
+    <footer>${
+      connected
+        ? (active
+            ? button(
+                paused ? 'resume' : 'pause',
+                paused ? '재개' : '일시정지',
+                paused ? 'play' : 'pause',
+                paused ? 'primary' : ''
+              ) + button('stop', '종료', 'square', 'stop')
+            : canStart
+              ? button('start', '경기 시작', 'play', 'primary')
+              : '') + more
+        : button('join', '사대 연결 안내', 'link-2', 'join')
+    }</footer>`;
+  if (focused) el.querySelector('[data-action="' + CSS.escape(focused) + '"]')?.focus({ preventScroll: true });
+}
+function refresh() {
+  if (cards()) {
+    lanes.forEach(card);
+    summary();
+  }
+  updateClock();
+  detailScores();
+}
+export function dashboard() {
+  actionBar(button('notice', '안내 메시지', 'megaphone') + button('batch', '일괄 제어', 'layers', 'primary'));
+  page.innerHTML = `<section class="summary" aria-label="사대 상태 필터">
+    ${Object.entries(status)
+      .map(
+        ([k, v], i) => `<button data-filter="${k}" class="${k}">
+      ${icon(symbols[i])}<span>${v}<b></b></span></button>`
+      )
+      .join('')}</section>
+    <div class="section-title"><h2>실시간 사대</h2><button data-action="join" class="plain">${icon('circle-help')} 연결 방법</button></div>
+    <div id="guide">${icon('info')}<div>사대 컴퓨터에서 <b>사대 기기</b>로 로그인하세요.${owner ? ' 여기서 테스트할 사대를 새 탭으로 열 수도 있습니다.' : ''}</div></div>
+    <section id="lanes">${lanes.map((n) => `<article data-lane="${n}" id="lane-${n}"></article>`).join('')}</section>
+    <p class="empty" id="no-match" hidden>해당 상태의 사대가 없습니다.</p>`;
+  refresh();
+}
+
+async function send(targets, action, args = {}) {
+  if (!socket.connected) throw new Error('서버에 다시 연결한 후 시도하세요.');
+  const results = await Promise.all(
+    targets.map(async (snapshot) => {
+      const { lane, connection, version, revision } = snapshot;
+      try {
+        const result = await socket
+          .timeout(6000)
+          .emitWithAck('control', { lane, connection, version, revision, action, ...args });
+        if (result.ok) return null;
+        return lane + '번 ' + result.error;
+      } catch {
+        return lane + '번 응답 없음';
+      }
+    })
+  );
+  const errors = results.filter(Boolean);
+  if (errors.length) {
+    if (targets.length === 1) throw new Error(errors[0]);
+    toast(targets.length - errors.length + '개 적용 · ' + errors.join(' / '), true);
+  } else
+    toast(
+      (targets.length === 1 ? targets[0].lane + '번 사대' : targets.length + '개 사대') +
+        ' · ' +
+        control[action] +
+        ' 완료'
+    );
+}
+
+function join(number) {
+  const n = number || lanes.find((n) => !isOnline(n)) || 1;
+  const body = `<p>사대 컴퓨터에서 아래 주소를 열고 <b>사대 기기</b>를 선택하세요.</p>
+    <div class="well wrap">${esc(location.origin)}/?role=lane</div>
+    <p>매장 코드 <b>${esc(me.store)}</b>와 사대 번호 <b>${n}</b>, 사대 기기용 비밀번호를 입력하세요.</p>
+    ${owner ? '<p>같은 브라우저에서 테스트하려면 새 탭으로 여세요. 사대 탭의 카메라 사용 권한을 확인해 주세요.</p>' : ''}`;
+  modal(num(n) + '번 사대 연결', body, owner ? '새 탭에서 사대 열기' : '', async () => {
+    const tab = window.open('about:blank', '_blank');
+    if (!tab) throw new Error('팝업을 허용해 주세요.');
+    tab.opener = null;
+    try {
+      tab.location.replace((await api('open', { lane: n })).path);
+    } catch (error) {
+      tab.close();
+      throw error;
+    }
+  });
+}
+function commandFields(action, s) {
+  if (action === 'start') {
+    const list = { 3: '미니 · 18발', 6: '정규 · 36발', ranking: '랭킹 · 36발' };
+    for (const g of presets) list[g.id] = g.name + ' · ' + g.ends * g.shots + '발';
+    return (
+      select('mode', '경기 방식', list, s && list[s.mode] ? s.mode : defaultMode()) +
+      input('minutes', '이용 시간 (분)', 'number', 0, 'required min="0" max="720"') +
+      '<small>0분은 시간 제한 없이 시작합니다. 이용 시간이 끝나면 경기가 일시정지됩니다.</small>'
+    );
+  }
+  if (action === 'time')
+    return (
+      input('value', '변경할 시간 (분)', 'number', 5, 'required min="-720" max="720"') +
+      '<small>양수는 연장, 음수는 차감, 0은 제한 해제입니다. 무제한 경기에는 지금부터 적용됩니다.</small>'
+    );
+  if (action === 'notice')
+    return '<label>안내 문구<textarea name="value" maxlength="120" required placeholder="사대에 10초간 표시합니다."></textarea></label>';
+  if (action === 'language') return select('value', '언어', languages, s?.language);
+  if (action === 'access')
+    return (
+      select('value', '조작 권한', access, s?.access) +
+      '<small>자율은 직접 조작, 관리는 점수 입력만 허용합니다. 잠금은 대기 중에만 적용됩니다.</small>'
+    );
+  if (action === 'slides')
+    return select('value', '화면', { yes: '매장 광고', no: '카메라 미리보기' }, s?.slides ? 'yes' : 'no');
+  if (action === 'stop')
+    return '<p>현재 경기를 종료하고 대기 화면으로 돌아갑니다. 직전 경기는 사대에 저장됩니다.</p>';
+  if (action === 'restore') return '<p>이 기기에 저장된 직전 경기를 이어서 진행합니다.</p>';
+  return '';
+}
+function args(action, data) {
+  if (action === 'start') return { mode: data.mode, minutes: Number(data.minutes) };
+  if (action === 'time') return { value: Number(data.value) };
+  if (action === 'slides') return { value: data.value === 'yes' };
+  return { value: data.value };
+}
+function single(n, action) {
+  const s = get(n);
+  if (!isOnline(n)) return toast('미연결 사대입니다.', true);
+  if (action === 'pause' || action === 'resume') return send([s], action).catch(failure);
+  modal(
+    num(n) + '번 사대 · ' + control[action],
+    commandFields(action, s),
+    control[action],
+    (data) => send([s], action, args(action, data)),
+    action === 'stop'
+  );
+}
+function batch(notice) {
+  const choices = Object.fromEntries(
+    ['start', 'pause', 'resume', 'stop', 'time', 'language', ...permission.filter((k) => k !== 'edit')].map(
+      (a) => [a, control[a]]
+    )
+  );
+  const states = lanes.filter(isOnline).map(get);
+  const form = modal(
+    notice ? '안내 메시지' : '일괄 제어',
+    (notice ? '' : select('action', '제어할 기능', choices, 'start')) +
+      `<div id="command" class="stack"></div><div class="row"><b>대상 사대</b><label class="check"><input id="all" type="checkbox">전체 선택</label></div>
+    <div class="choices">${states.map((s) => `<label class="check"><input type="checkbox" name="targets" value="${s.lane}">${num(s.lane)}번 · ${status[s.status]}</label>`).join('')}</div>`,
+    '적용하기',
+    async (data) => {
+      const action = notice ? 'notice' : data.action;
+      const list = new FormData(form).getAll('targets').map(Number);
+      if (!list.length) throw new Error('사대를 선택하세요.');
+      if (action === 'stop' && !confirm(list.join(', ') + '번 사대의 경기를 종료할까요?')) return true;
+      await send(
+        states.filter((s) => list.includes(s.lane)),
+        action,
+        args(action, data)
+      );
+    }
+  );
+  function update() {
+    const key = notice ? 'notice' : form.elements.action.value;
+    $('#command').innerHTML = commandFields(key);
+    const valid = {
+      start: ['idle'],
+      pause: ['playing'],
+      resume: ['paused'],
+      stop: ['playing', 'paused'],
+      time: ['playing', 'paused'],
+      slides: ['idle'],
+    };
+    for (const box of form.querySelectorAll('[name=targets]')) {
+      const s = get(+box.value);
+      box.disabled =
+        !!valid[key] && (!valid[key].includes(s.status) || (key === 'start' && s.access === 'locked'));
+      box.checked = !box.disabled;
+    }
+    $('#all').checked = true;
+  }
+  if (!notice) form.elements.action.onchange = update;
+  $('#all').onchange = (e) =>
+    form.querySelectorAll('[name=targets]:enabled').forEach((b) => (b.checked = e.target.checked));
+  form.querySelector('.choices').onchange = () => {
+    $('#all').checked = !form.querySelector('[name=targets]:enabled:not(:checked)');
+  };
+  update();
+}
+
+function detailScores() {
+  if (!detailLane || !$('#scores')) return;
+  const s = get(detailLane);
+  if (s.status === 'offline') {
+    dialog.close();
+    return;
+  }
+  $('#detail-state').innerHTML = badge(s.status) + ' ' + esc(s.title) + ' · ' + esc(access[s.access]) + ' 모드';
+  $('#scores').innerHTML =
+    s.status === 'idle'
+      ? ''
+      : `<div class="row"><b>${esc(s.score)} / ${esc(s.maximum)}점</b>
+    <span>${esc(s.end)} / ${esc(s.ends)} 엔드</span></div>
+    ${owner ? '<small>칸을 선택하면 점수를 수정할 수 있습니다.</small>' : ''}
+    ${s.offset ? '<small>최근 확정한 100개 엔드만 표시합니다.</small>' : ''}
+    <div class="score-grid">${s.rows
+      .map(
+        (row, r) =>
+          `<div><b>${Number(s.offset) + r + 1}</b>${row
+            .map(
+              (v, i) =>
+                `<button type="button" data-shot="${i}" data-row="${Number(s.offset) + r}" ${owner ? '' : 'disabled'}>${esc(v || '–')}</button>`
+            )
+            .join('')}</div>`
+      )
+      .join('')}</div>`;
+}
+function detail(n, video) {
+  const s = get(n),
+    idle = s.status === 'idle';
+  detailLane = n;
+  const camera = owner && me.settings.camera;
+  const tools = [
+    ['notice', 'megaphone'],
+    ['language', 'languages'],
+    ...(idle ? [['restore', 'history']] : [['time', 'timer']]),
+    ...(owner ? [['access', 'lock-keyhole'], ...(idle ? [['slides', 'image']] : [])] : []),
+  ];
+  modal(
+    num(n) + '번 사대',
+    `<div id="detail-state"></div><div id="scores" class="stack"></div>
+    <div class="toolbox" data-lane="${n}">${tools
+      .filter(([id]) => id !== 'restore' || s.restore)
+      .map(([id, ico]) => button(id, control[id], ico))
+      .join('')}
+    ${camera ? button('video', '과녁 카메라', 'video') + (me.relay === false ? '' : button('relay', '저속 중계', 'radio')) : ''}</div>
+    ${camera && me.relay !== false ? '<small>저속 중계는 과녁 사진을 초당 한 장씩 서버를 통해 전송합니다. 사진은 저장하지 않습니다.</small>' : ''}
+    <div id="watch" hidden><video autoplay playsinline muted hidden></video><img alt="과녁" hidden><small>연결 중…</small></div>`
+  );
+  detailScores();
+  $('#scores').onclick = (e) => {
+    const b = e.target.closest('[data-shot]');
+    if (!b || !owner) return;
+    video.close();
+    detailLane = null;
+    const snapshot = get(n);
+    const row = Number(b.dataset.row),
+      shot = Number(b.dataset.shot);
+    modal(
+      row + 1 + '엔드 · ' + (shot + 1) + '발 점수 수정',
+      input('value', '점수', 'text', snapshot.rows[row - snapshot.offset][shot], 'required maxlength="16"'),
+      '수정하기',
+      (data) => send([snapshot], 'edit', { row, shot, value: data.value })
+    );
+  };
+}
+export function init() {
+  const badge = $('#connection');
+  let photo;
+  const video = videoLink(
+    socket,
+    () => me,
+    (stream) => {
+      if (!$('#watch')) return video.close();
+      $('#watch video').hidden = false;
+      $('#watch video').srcObject = stream;
+      $('#watch video').onplaying = () => {
+        if ($('#watch small')) $('#watch small').textContent = '영상 수신 중';
+      };
+    },
+    (error) => {
+      if (photo) URL.revokeObjectURL(photo);
+      photo = null;
+      if (error && dialog.open) $('#modal .error').textContent = error;
+      if ($('#watch')) {
+        $('#watch video').srcObject = null;
+        $('#watch').hidden = $('#watch img').hidden = $('#watch video').hidden = true;
+        if ($('[data-action=relay]')) $('[data-action=relay]').textContent = '저속 중계';
+        $('[data-action=video]').textContent = '과녁 카메라';
+      }
+    },
+    (bytes) => {
+      if (!$('#watch')) return video.close();
+      if (photo) URL.revokeObjectURL(photo);
+      photo = URL.createObjectURL(new Blob([bytes], { type: 'image/jpeg' }));
+      $('#watch img').hidden = false;
+      $('#watch img').src = photo;
+      $('#watch small').textContent = '저속 중계 중 · 초당 1장';
+    }
+  );
+  dialog.addEventListener('close', () => {
+    detailLane = null;
+    video.close();
+  });
+  document.addEventListener('click', async (event) => {
+    const btn = event.target.closest('button');
+    if (!btn || btn.disabled) return;
+    if (btn.dataset.filter) {
+      filter = btn.dataset.filter;
+      refresh();
+      return;
+    }
+    const action = btn.dataset.action;
+    if (!action || !cards()) return;
+    const n = Number(btn.closest('[data-lane]')?.dataset.lane);
+    if (action === 'video' || action === 'relay') {
+      const close = btn.textContent === '카메라 닫기';
+      video.close();
+      if (close) return;
+      $('#modal .error').textContent = '';
+      $('#watch').hidden = false;
+      $('#watch small').textContent = '연결 중…';
+      btn.textContent = '카메라 닫기';
+      try {
+        await video.start(n, action === 'relay');
+      } catch (e) {
+        video.close();
+        $('#modal .error').textContent = e.message;
+      }
+      return;
+    }
+    video.close();
+    detailLane = null;
+    if (action === 'join') join(n);
+    else if (action === 'detail') detail(n, video);
+    else if (!n) batch(action === 'notice');
+    else single(n, action);
+  });
+  socket.on('connect', () => {
+    badge.textContent = '연결됨';
+    badge.classList.add('online');
+    socket.emit('snapshot');
+    updateGames().catch(failure);
+    api('me')
+      .then((user) => Object.assign(me, user))
+      .catch(failure);
+  });
+  socket.on('disconnect', () => {
+    badge.textContent = '재연결 중';
+    badge.classList.remove('online');
+    live.clear();
+    refresh();
+  });
+  socket.on('snapshot', (list, now) => {
+    clockOffset = now - Date.now();
+    live.clear();
+    for (const s of list) live.set(s.lane, s);
+    refresh();
+  });
+  socket.on('lane', (s) => {
+    const previous = get(s.lane);
+    live.set(s.lane, s);
+    card(s.lane);
+    summary();
+    updateClock();
+    if (detailLane === s.lane && dialog.open) {
+      if ((previous.status === 'idle') !== (s.status === 'idle')) dialog.close();
+      else detailScores();
+    }
+  });
+  socket.on('offline', (n) => {
+    live.delete(n);
+    refresh();
+  });
+  setInterval(updateClock, 500);
+}

@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>로그인 · ROBIN HOOD</title>
+  <link rel="icon" href="/mark.svg">
+  <link rel="stylesheet" href="/base.css">
+  <link rel="stylesheet" href="/login.css">
+  <script defer src="/core.js"></script>
+  <script defer src="/login.js"></script>
+</head>
+<body class="login">
+  <aside class="art">
+    <div class="brand"><img src="/mark.svg" alt="">ROBIN HOOD</div>
+    <svg class="target" viewBox="0 0 680 680" fill="none" aria-hidden="true">
+      <defs>
+        <radialGradient id="outer"><stop stop-color="#26b7ad" stop-opacity=".25"/><stop offset="1" stop-color="#1681a1" stop-opacity=".035"/></radialGradient>
+        <linearGradient id="mint" x2=".8" y2="1"><stop stop-color="#91ffdf"/><stop offset="1" stop-color="#09a89b"/></linearGradient>
+        <linearGradient id="shaft" x2="0" y2="1"><stop stop-color="#a9d9e1"/><stop offset=".35" stop-color="white"/><stop offset="1" stop-color="#277090"/></linearGradient>
+        <pattern id="lines" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(42)"><path d="M0 0V7" stroke="#7af5df" stroke-opacity=".45" stroke-width="2"/></pattern>
+        <filter id="blur"><feGaussianBlur stdDeviation="9"/></filter>
+      </defs>
+      <g stroke="#66dece" stroke-opacity=".4" transform="translate(316 370)">
+        <circle r="288" stroke-width="9" stroke-dasharray="1 7.2"/>
+        <circle r="273" stroke-opacity=".25"/>
+        <path d="M-305 0H305M0-305V305" stroke-dasharray="4 6"/>
+        <circle r="248" fill="url(#outer)"/>
+        <circle r="222" stroke="url(#lines)" stroke-width="46"/>
+        <circle r="197" fill="url(#outer)"/><circle r="170" stroke-opacity=".24"/>
+        <circle r="142" stroke="url(#mint)" stroke-opacity=".95" stroke-width="2"/>
+        <circle r="116" stroke="url(#mint)" stroke-opacity=".22" stroke-width="48"/>
+        <circle r="91"/><circle r="68" stroke-opacity=".65"/>
+        <circle r="42" fill="#25e7be" filter="url(#blur)"/>
+        <circle r="43" fill="url(#mint)" stroke="white" stroke-opacity=".65"/>
+        <circle r="23" stroke="#06223a"/><circle r="5" fill="#09273c"/>
+        <path d="M-283 0h52M283 0h-52M0-283v52M0 283v-52" stroke="#a5e9df" stroke-opacity="1" stroke-width="2"/>
+        <path d="M-248-218v-30h30m-30 466v30h30m436 0h30v-30" stroke-opacity=".65"/>
+      </g>
+      <g transform="translate(316 370) rotate(-43)">
+        <path d="M0 9 422 70" stroke="#000" stroke-opacity=".5" stroke-width="14" filter="url(#blur)"/>
+        <path d="M0 0 28-8h384v16H28Z" fill="#17394b"/>
+        <path d="M0 0 28-6h423V6H28Z" fill="url(#shaft)"/>
+        <path d="M310-5l38-34h95L407-5Z" fill="url(#mint)"/>
+        <path d="M310 5l38 34h95L407 5Z" fill="#15b29f"/>
+        <path d="M345-6l32-32m-16 32 32-32M345 6l32 32m-16-32 32 32" stroke="#032537" stroke-width="5"/>
+        <path d="M432 0h30" stroke="#48f3c4" stroke-width="12" stroke-linecap="round"/>
+      </g>
+    </svg>
+    <div class="art-caption"><span>ROBIN HOOD</span> ARCHERY SYSTEM</div>
+  </aside>
+  <main>
+    <section class="login-form">
+      <span class="test">테스트 환경</span>
+      <h1>매장 로그인</h1>
+      <div class="tabs" aria-label="로그인 유형">
+        <button data-role="manager"><svg class="ico"><use href="/icons.svg#store"/></svg>관리자 · 직원</button>
+        <button data-role="lane"><svg class="ico"><use href="/icons.svg#monitor"/></svg>사대 기기</button>
+      </div>
+      <form id="signin">
+        <label>매장 코드<input name="store" value="sinchon" required maxlength="32" autocapitalize="none" spellcheck="false"></label>
+        <label>아이디<input name="name" value="owner" required maxlength="32" autocomplete="username" autocapitalize="none"></label>
+        <label hidden>사대 번호<input name="lane" type="number" min="1" max="64" inputmode="numeric" required value="1"></label>
+        <label>비밀번호<span class="password"><input type="password" name="password" placeholder="비밀번호를 입력하세요" required maxlength="128" autocomplete="current-password"><button type="button" aria-label="비밀번호 표시" id="reveal"></button></span></label>
+        <p class="error" role="alert"></p>
+        <button type="submit" class="primary">로그인</button>
+      </form>
+      <button id="return-device" hidden>최근 연결한 사대 열기</button>
+      <button id="switch"></button>
+    </section>
+  </main>
+</body></html>
