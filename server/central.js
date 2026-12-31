@@ -6,6 +6,12 @@ export const centralConflict = '경기 상태가 변경되었습니다. 다시 �
 export const controlled = (c, lane) => !!c && (c.scope === 'all' || c.lanes.includes(lane));
 const centralTitles = { 3: '미니', 6: '정규', ranking: '랭킹' };
 
+// A takeover can finish the specific local match the owner saw. The exception
+// expires when the tournament starts, and never applies to tournament scores.
+export function interruptedMatch(c, lane, started) {
+  return c?.phase === 'ready' && Number.isSafeInteger(started) && c.interrupted?.[lane] === started;
+}
+
 // Persist one schedule for the store. Every device, including late arrivals, uses the
 // same opening time and deadline. A new revision invalidates all old commands and edits.
 export function changeCentral(user, body, busy = [], library) {
@@ -40,12 +46,29 @@ export function changeCentral(user, body, busy = [], library) {
       seconds,
       timing,
     };
-    const occupied = busy.filter((n) => controlled(config, n));
+    const occupied = busy.filter(({ lane }) => controlled(config, lane));
     check(
-      !occupied.length,
-      occupied.slice(0, 5).join(', ') + '번 사로가 이용 중입니다. 먼저 경기를 종료하세요.',
+      !occupied.some((s) => s.pending),
+      '사로에서 다른 명령을 처리하고 있습니다. 잠시 후 다시 시도하세요.',
       409
     );
+    // Match identity is stable across score entry and pause/resume, unlike the
+    // live state version. A newly occupied lane must never be silently included.
+    if (occupied.length || body.forceMatches !== undefined) {
+      const confirmed = body.forceMatches;
+      check(
+        confirmed &&
+          typeof confirmed === 'object' &&
+          !Array.isArray(confirmed) &&
+          occupied.length === Object.keys(confirmed).length &&
+          occupied.every(
+            ({ lane, started }) => Number.isSafeInteger(started) && started > 0 && confirmed[lane] === started
+          ),
+        '이용 중인 사로와 경기를 다시 확인한 뒤 강제 전환하세요.',
+        409
+      );
+      config.interrupted = Object.fromEntries(occupied.map(({ lane, started }) => [lane, started]));
+    }
     settings.central = { ...config, rev, phase: 'ready' };
     return settings;
   }
@@ -60,6 +83,7 @@ export function changeCentral(user, body, busy = [], library) {
     const { scope, lanes, mode, seconds, timing, game } = c;
     settings.central = { scope, lanes, mode, seconds, timing, game, rev, phase: 'ready' };
   } else if (action === 'start' && ready) {
+    delete c.interrupted;
     Object.assign(c, {
       rev,
       phase: 'playing',

@@ -224,6 +224,7 @@ async function serve(req, env, assets) {
   const permit = (...roles) => check(roles.includes(role), '권한이 없습니다.', 403);
   const method = req.method + ' ' + path.slice(5);
   const c = settings.central;
+  if (method === 'GET me' && c) delete c.interrupted;
   if (method === 'GET me')
     return json({
       role,
@@ -324,29 +325,52 @@ async function serve(req, env, assets) {
   }
   if (method === 'POST central') {
     permit('owner');
-    const busy =
-      body.action === 'enable'
-        ? await all(
-            `SELECT lane FROM stations WHERE store=? AND seen>? AND
-        (json_extract(state,'$.status')<>'idle' OR (pending IS NOT NULL AND deadline>? AND result IS NULL))`,
-            store,
-            Date.now() - lease,
-            Date.now()
-          )
-        : [];
+    const enabling = body.action === 'enable';
+    const now = Date.now();
+    const busy = enabling
+      ? await all(
+          `SELECT lane, json_extract(state,'$.started') AS started,
+              (pending IS NOT NULL AND deadline>? AND result IS NULL) AS pending
+             FROM stations WHERE store=? AND seen>? AND
+              (json_extract(state,'$.status')<>'idle' OR (pending IS NOT NULL AND deadline>? AND result IS NULL))`,
+          now,
+          store,
+          now - lease,
+          now
+        )
+      : [];
     const next = changeCentral(
       user,
       body,
-      busy.map((r) => r.lane),
-      body.action === 'enable'
-        ? JSON.parse((await one('SELECT library FROM stores WHERE id=?', store)).library)
-        : null
+      busy,
+      enabling ? JSON.parse((await one('SELECT library FROM stores WHERE id=?', store)).library) : null
     );
+    // Recheck the target lanes in the write. Polls and new commands can arrive
+    // on other Workers between reading the station list and changing settings.
+    const guard = enabling
+      ? ` AND NOT EXISTS (
+      SELECT 1 FROM stations WHERE store=? AND seen>?
+        AND (?='all' OR lane IN (SELECT value FROM json_each(?)))
+        AND ((pending IS NOT NULL AND deadline>? AND result IS NULL)
+          OR (json_extract(state,'$.status')<>'idle' AND
+            coalesce(json_extract(state,'$.started'),0) IS NOT json_extract(?, '$."' || lane || '"')))
+    )`
+      : '';
     const result = await run(
-      'UPDATE stores SET settings=?,settingsRev=settingsRev+1 WHERE id=? AND settingsRev=?',
+      'UPDATE stores SET settings=?,settingsRev=settingsRev+1 WHERE id=? AND settingsRev=?' + guard,
       stringify(next),
       store,
-      user.settingsRev
+      user.settingsRev,
+      ...(enabling
+        ? [
+            store,
+            now - lease,
+            next.central.scope,
+            stringify(next.central.lanes),
+            now,
+            stringify(next.central.interrupted ?? {}),
+          ]
+        : [])
     );
     check(result.meta.changes, centralConflict, 409);
     return ok();

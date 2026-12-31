@@ -1,5 +1,5 @@
 import { commandFor } from './shared.js';
-import { controlled, centralOnly, saveRegular, rankingSheet } from './central.js';
+import { controlled, centralOnly, saveRegular, rankingSheet, interruptedMatch } from './central.js';
 import { Server } from 'socket.io';
 import { sameSite } from './auth.js';
 
@@ -110,8 +110,10 @@ export function realtime(server, data, lookup) {
           !/^\d{1,100}(\.\d{1,100})?$/.test(m.score)
         )
           return;
-        if (controlled(JSON.parse(allowed(socket)?.settings || '{}').central, lane))
-          return ack({ error: centralOnly });
+        const user = allowed(socket);
+        if (!user || devices.get(id) !== socket) return ack({ error: '사로 연결을 확인하세요.' });
+        const c = JSON.parse(user.settings).central;
+        if (controlled(c, lane) && !interruptedMatch(c, lane, m.started)) return ack({ error: centralOnly });
         run(
           saveRegular,
           store,
@@ -212,7 +214,7 @@ export function realtime(server, data, lookup) {
     busy: (store) =>
       [...devices.values()]
         .filter((d) => d.user.store === store && (d.pending || (d.state && d.state.status !== 'idle')))
-        .map((d) => d.user.lane),
+        .map((d) => ({ lane: d.user.lane, started: d.state?.started, pending: d.pending })),
     owns: (user, connection) => {
       const board = devices.get(key(user.store, user.lane));
       return board?.id === connection && board?.user.id === user.id;

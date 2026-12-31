@@ -159,6 +159,28 @@ test(
     assert.equal(results.ranking.length, 1);
     assert.equal(results.ranking[0].score, '24');
     assert.equal((await (await request('records', b)).json()).records.length, 0);
+    await t.test('selected takeover is scoped to this store and the current paused game', async () => {
+      const setup = { action: 'enable', scope: 'selected', lanes: [1], mode: '3', timing: 'game', seconds: 30 };
+      const started = Date.now() - 30000;
+      const forceMatches = { 1: started };
+      const playing = once(manager, 'lane');
+      screen.emit('state', { ...state, started, status: 'paused', version: 2 });
+      await playing;
+      assert.equal((await request('central', a, setup)).status, 409);
+      assert.equal((await request('central', a, { ...setup, forceMatches: { 1: started - 1 } })).status, 409);
+      assert.equal((await request('central', staff, { ...setup, forceMatches })).status, 403);
+      assert.equal((await request('central', b, { ...setup, forceMatches })).status, 409);
+      assert.equal((await request('central', a, { ...setup, forceMatches })).status, 200);
+      const ready = (await (await request('me', a)).json()).settings.central;
+      assert.equal(ready.phase, 'ready');
+      assert.equal((await (await request('me', lane)).json()).settings.central.interrupted, undefined);
+      assert.ok((await screen.timeout(2000).emitWithAck('result', match)).error);
+      assert.equal(await screen.timeout(2000).emitWithAck('result', { ...match, started, done: false }), true);
+      assert.equal((await request('central', a, { action: 'release', rev: ready.rev })).status, 200);
+      const idle = once(manager, 'lane');
+      screen.emit('state', { ...state, version: 3 });
+      await idle;
+    });
     await t.test('only the store owner controls reserved lanes and the connected lane can score', async (t) => {
       t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
       const central = (body) => request('central', a, body);

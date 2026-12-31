@@ -23,6 +23,7 @@ export function stores(app, data, live) {
     const { name, role, store, branch, lane, lanes, settings } = req.user;
     const configuration = settings ? JSON.parse(settings) : {};
     const c = configuration.central;
+    if (c) delete c.interrupted;
     const sheet =
       lane && controlled(c, lane) && c.started
         ? centralSheet(c, get(readSheet, store, lane, c.started)?.sheet)

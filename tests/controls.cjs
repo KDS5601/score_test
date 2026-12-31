@@ -213,8 +213,26 @@ const assert = require('node:assert/strict');
     await wait(desk, 1, 'idle');
     for (const tab of [testLane, staff, demo]) await tab.context().close();
     console.log('PASS: passwordless manager, staff and lane operate separately from the protected store.');
+    await a.click('.menu-modes [data-mode="ranking"]');
+    await a.click('#menu-start');
+    await a.locator('#current input').first().fill('X');
+    await a.click('#confirm');
+    await a.locator('#current input').first().fill('8');
+    await b.click('#menu-start');
+    await b.locator('#current input').first().fill('6');
+    await b.click('#pause');
+    await wait(phone, 1, 'playing');
+    await wait(phone, 2, 'paused');
     await phone.click('[href="#central"]');
-    await phone.click('[data-scope=selected]');
+    await phone.click('#enable-central');
+    assert.equal(await phone.locator('#interrupted-games li').count(), 2);
+    assert.match(await phone.innerText('#interrupted-games'), /일시정지/);
+    assert.match(await phone.innerText('#interrupted-games'), /18점/);
+    await phone.click('#cancel');
+    assert.ok(await a.isEnabled('#confirm'));
+    await phone.click('#pick-exclude');
+    assert.equal(await phone.textContent('#selected-count'), '8 / 10개');
+    await phone.click('#pick-clear');
     await phone.click('[data-pick="1"]');
     await phone.selectOption('#central [name=mode]', '3');
     await phone.selectOption('#central [name=timing]', 'end');
@@ -222,9 +240,22 @@ const assert = require('node:assert/strict');
     await phone.fill('#central [name=seconds]', '4');
     assert.ok(await phone.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     await phone.click('#enable-central');
+    assert.equal(await phone.locator('#interrupted-games li').count(), 1);
+    assert.ok(
+      await phone.evaluate(
+        () => document.querySelector('dialog').scrollWidth <= document.querySelector('dialog').clientWidth
+      )
+    );
+    await ok(phone);
     await a.waitForSelector('#game[data-access=central]');
     assert.ok(await a.isHidden('#menu-start'));
-    assert.ok(await b.isVisible('#menu-start'));
+    assert.equal(await b.textContent('#total-value'), '6');
+    assert.ok(await b.isDisabled('#confirm'));
+    await b.click('#stop');
+    await wait(desk, 2, 'idle');
+    await phone.waitForFunction(async () =>
+      (await RH.api('records')).records.some((m) => m.mode === 'ranking' && m.score === '18' && !m.done)
+    );
     await desk.waitForSelector('#lane-1 [data-action=central]');
     await click(desk, 0, 'batch');
     assert.equal(await desk.locator('[name=targets]').count(), 1);
@@ -270,6 +301,15 @@ const assert = require('node:assert/strict');
     }
     await finishRoom(phone);
     await a.waitForSelector('#menu-start');
+    await a.click('#restore');
+    assert.equal(await a.textContent('#total-value'), '18');
+    assert.equal(await a.locator('#history input').first().inputValue(), 'X');
+    assert.equal(await a.locator('#current input').first().inputValue(), '8');
+    await a.click('#stop');
+    await desk.waitForSelector('[data-pick="1"][data-state="idle"]');
+    console.log(
+      'PASS: cancel, exclude busy lanes, force selected lane, preserve other game and restore scores after release.'
+    );
     await desk.selectOption('#central [name=mode]', 'ranking');
     await desk.click('#enable-central');
     await b.waitForSelector('#game[data-access=central]');

@@ -1,4 +1,19 @@
-import { $, api, clock, esc, icon, me, modes, num, page, select, socket, failure, confirmAction } from './ui.js';
+import {
+  $,
+  api,
+  clock,
+  esc,
+  icon,
+  me,
+  modes,
+  num,
+  page,
+  select,
+  socket,
+  failure,
+  confirmAction,
+  modal,
+} from './ui.js';
 import { get, join, serverNow, dartPresets, viewCentralRanking } from './dashboard.js';
 
 let refreshStore,
@@ -68,6 +83,35 @@ async function change(action, config = {}) {
   }
 }
 
+function enable(config, targets) {
+  const matches = targets
+    .filter(occupied)
+    .sort((a, b) => a - b)
+    .map(get);
+  if (!matches.length) return change('enable', config);
+  const forceMatches = Object.fromEntries(matches.map((s) => [s.lane, s.started]));
+  const scope = config.scope === 'all' ? '매장 전체' : '선택한';
+  const rows = matches
+    .map(
+      (s) =>
+        `<li><b>${num(s.lane)}번</b><div>${esc(s.title)}<small>${s.status === 'paused' ? '일시정지' : '이용 중'}</small></div><strong>${esc(s.score)}점</strong></li>`
+    )
+    .join('');
+  modal(
+    '중앙제어로 강제 전환할까요?',
+    `<p>${scope} 사로 ${targets.length}개를 중앙제어 대기로 전환합니다. 아래 <b>경기 ${matches.length}개</b>가 중단됩니다.</p>
+    <ul id="interrupted-games" aria-label="중단할 경기">${rows}</ul>
+    <p>현재 점수를 저장합니다. 중앙제어 해제 후 같은 사대 기기에서 <b>직전 경기 불러오기</b>로 이어갈 수 있습니다.</p>`,
+    '강제 전환',
+    () => {
+      if (!socket.connected) throw new Error('서버에 다시 연결한 뒤 시도하세요.');
+      return change('enable', { ...config, forceMatches });
+    },
+    true
+  );
+  $('#cancel').focus();
+}
+
 function setup() {
   const numbers = allLanes();
   const games = dartPresets();
@@ -85,7 +129,7 @@ function setup() {
       <div id="pick-tools" class="row" hidden>${search}<button type="button" id="pick-online">대기 사로 선택</button><button type="button" id="pick-clear">초기화</button></div>
       <div id="pick-grid">${numbers.map((n) => `<button type="button" data-pick="${n}" aria-pressed="true"><b>${num(n)}</b><small></small></button>`).join('')}</div>
       <div class="row" id="scope-overview"><span></span><button type="button" class="plain" id="link-board">${icon('link-2')} 사로 연결</button></div>
-      <p id="pick-warning" class="error"></p>
+      <div id="pick-warning" hidden><span role="status"></span><button type="button" id="pick-exclude">이용 중 제외</button></div>
     </section>
     <section class="panel stack">
       <h2>경기 설정</h2>
@@ -98,8 +142,8 @@ function setup() {
       <small id="timing-help"></small>
       <hr>
       <div class="central-note">${icon('shield-check')}<div>경기 조작은 중앙에서만 가능합니다. 사로에서는 제한 시간 안에 점수를 입력하고 수정할 수 있습니다.</div></div>
-      <button type="submit" class="primary" id="enable-central">${icon('radio')} 중앙제어 시작</button>
-      <small class="center-note">대기 화면으로 전환한 뒤 경기를 시작합니다.</small>
+      <button type="submit" class="primary" id="enable-central">${icon('radio')}<span>중앙제어 시작</span></button>
+      <small class="center-note" id="enable-help"></small>
     </section>
   </form>`;
   const form = $('#central');
@@ -136,11 +180,19 @@ function setup() {
       box.setAttribute('aria-pressed', all || selected.has(n));
       box.disabled = all;
       box.dataset.state = get(n).status;
-      box.lastElementChild.textContent = occupied(n) ? '이용 중' : online(n) ? '대기' : '미연결';
+      box.lastElementChild.textContent =
+        get(n).status === 'paused' ? '일시정지' : occupied(n) ? '이용 중' : online(n) ? '대기' : '미연결';
     }
     $('#scope-overview span').textContent = `연결 ${count} · 미연결 ${list.length - count}`;
-    $('#pick-warning').textContent = inUse ? `이용 중인 사로 ${inUse}개를 제외하거나 먼저 경기를 종료하세요.` : '';
-    $('#enable-central').disabled = !list.length || !!inUse || !socket.connected;
+    $('#pick-warning').hidden = !inUse;
+    $('#pick-warning span').textContent = `이용 중인 사로 ${inUse}개가 포함됩니다.`;
+    const button = $('#enable-central');
+    button.disabled = !list.length || !socket.connected;
+    button.className = inUse ? 'danger' : 'primary';
+    button.lastElementChild.textContent = inUse ? '중앙제어 강제 전환' : '중앙제어 시작';
+    $('#enable-help').textContent = inUse
+      ? `중단할 경기 ${inUse}개를 확인한 뒤 전환합니다.`
+      : '대기 화면으로 전환한 뒤 경기를 시작합니다.';
   };
   form.onclick = (e) => {
     const btn = e.target.closest('button');
@@ -150,6 +202,13 @@ function setup() {
     if (n) selected.has(n) ? selected.delete(n) : selected.add(n);
     if (btn.id === 'pick-online') numbers.filter((n) => get(n).status === 'idle').forEach((n) => selected.add(n));
     if (btn.id === 'pick-clear') selected.clear();
+    if (btn.id === 'pick-exclude') {
+      const keep = target().filter((n) => !occupied(n));
+      scope = 'selected';
+      selected.clear();
+      for (const lane of keep) selected.add(lane);
+      $('#central-search').value = '';
+    }
     if (btn.id === 'link-board') join(target().find((n) => !online(n)) || numbers.find((n) => !online(n)) || 1);
     renderLive();
   };
@@ -159,14 +218,17 @@ function setup() {
     const { mode, timing, minutes, seconds } = form.elements;
     const limit = Number(minutes.value) * 60 + Number(seconds.value);
     if (limit < 1 || limit > 43200) return failure(new Error('점수 입력 시간은 1초~12시간으로 설정하세요.'));
-    change('enable', {
-      scope,
-      lanes: scope === 'all' ? [] : [...selected],
-      mode: mode.value,
-      version: preset()?.version,
-      timing: timing.value,
-      seconds: limit,
-    });
+    enable(
+      {
+        scope,
+        lanes: scope === 'all' ? [] : [...selected],
+        mode: mode.value,
+        version: preset()?.version,
+        timing: timing.value,
+        seconds: limit,
+      },
+      target()
+    );
   };
   renderLive();
 }
