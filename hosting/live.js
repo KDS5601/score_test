@@ -1,4 +1,5 @@
 import { check, commandFor } from '../server/shared.js';
+import { centralOnly, controlled, saveRegular } from '../server/central.js';
 
 // Leases and compare-and-set commands work across independent Worker instances.
 export const lease = 22000;
@@ -55,6 +56,7 @@ export async function live(db, user, body, settings) {
         Number.isInteger(r.version) &&
         Number.isInteger(r.revision)
     );
+    if (controlled(settings.central, r.lane)) return { error: centralOnly };
     const library =
       r.action === 'start'
         ? JSON.parse((await one('SELECT library FROM stores WHERE id=?', store)).library)
@@ -66,7 +68,8 @@ export async function live(db, user, body, settings) {
     const result = await run(
       `UPDATE stations SET pending=?,command=?,deadline=?,result=NULL
       WHERE store=? AND lane=? AND connection=? AND revision=? AND seen>?
-      AND (pending IS NULL OR deadline<?) AND (?<>'edit' OR version=?)`,
+      AND (pending IS NULL OR deadline<?) AND (?<>'edit' OR version=?)
+      AND EXISTS(SELECT 1 FROM stores WHERE id=? AND settingsRev=?)`,
       key,
       JSON.stringify(command),
       command.expires,
@@ -77,7 +80,9 @@ export async function live(db, user, body, settings) {
       now - lease,
       now,
       r.action,
-      r.version
+      r.version,
+      store,
+      user.settingsRev
     );
     return result.meta.changes ? { key } : { error: stale };
   }
@@ -100,6 +105,7 @@ export async function live(db, user, body, settings) {
     return { ...JSON.parse(row.result), state: JSON.parse(row.state) };
   }
   if (op === 'result' && lane) {
+    if (controlled(settings.central, lane)) return { error: centralOnly };
     const m = body.result;
     check(
       m &&
@@ -115,9 +121,7 @@ export async function live(db, user, body, settings) {
     );
     await batch([
       q(
-        `INSERT INTO matches VALUES(?,?,?,?,?,?,?,?,?,?)
-      ON CONFLICT(store,lane,started) DO UPDATE SET updated=excluded.updated,elapsed=excluded.elapsed,
-      score=excluded.score,done=excluded.done`,
+        saveRegular,
         store,
         lane,
         m.started,
@@ -252,6 +256,7 @@ export async function live(db, user, body, settings) {
     }
     if (
       !reply.claimed &&
+      !controlled(settings.central, lane) &&
       current.pending &&
       current.deadline > now &&
       !current.result &&

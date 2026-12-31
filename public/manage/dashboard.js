@@ -45,7 +45,12 @@ let filter = 'all',
   clockOffset = 0,
   presets = [],
   detailLane;
-const get = (n) => live.get(n) || { lane: n, status: 'offline' };
+export const get = (n) => live.get(n) || { lane: n, status: 'offline' };
+export const serverNow = () => Date.now() + clockOffset;
+const centralLane = (n) => {
+  const c = me.settings.central;
+  return c && (c.scope === 'all' || c.lanes.includes(n));
+};
 const isOnline = (n) => get(n).status !== 'offline';
 const cards = () => $('#lanes');
 const badge = (s) => `<span class="tag ${s}">${status[s]}</span>`;
@@ -76,7 +81,8 @@ function summary() {
     btn.setAttribute('aria-pressed', String(key === filter));
   }
   $('#guide').hidden = !!live.size;
-  for (const btn of document.querySelectorAll('#actions button')) btn.disabled = !live.size;
+  const available = [...live.keys()].some((n) => !centralLane(n));
+  for (const btn of document.querySelectorAll('#actions button')) btn.disabled = !available;
 }
 function card(n) {
   const el = $('#lane-' + n);
@@ -85,6 +91,7 @@ function card(n) {
   const active = ['playing', 'paused'].includes(s.status);
   const paused = s.status === 'paused';
   const connected = isOnline(n);
+  const central = centralLane(n);
   const locked = s.access === 'locked';
   const canStart = connected && !locked;
   const more = button('detail', locked && owner ? '잠금 설정' : '상세', 'sliders-horizontal');
@@ -97,21 +104,26 @@ function card(n) {
     <div><small>${s.allowance ? '남은 시간' : '경과 시간'}</small><strong data-clock="${n}"></strong></div></div>
     <div class="end"><progress value="${Number(s.end)}" max="${Number(s.ends)}"></progress>${s.done ? '경기 완료' : s.expired ? '시간 종료' : esc(s.end) + ' / ' + esc(s.ends) + ' 엔드'}</div>`
         : `<div class="waiting">${icon(!connected ? 'monitor-off' : locked ? 'lock-keyhole' : 'target')}
-      <div>${!connected ? '연결된 기기가 없습니다' : locked ? '사대 잠금 중' : esc(s.title) + ' · ' + esc(access[s.access]) + ' 모드'}</div></div>`
+      <div>${!connected ? '연결된 기기가 없습니다' : central ? '중앙에서 경기 시작 대기 중' : locked ? '사대 잠금 중' : esc(s.title) + ' · ' + esc(access[s.access]) + ' 모드'}</div></div>`
     }
     <footer>${
-      connected
-        ? (active
-            ? button(
-                paused ? 'resume' : 'pause',
-                paused ? '재개' : '일시정지',
-                paused ? 'play' : 'pause',
-                paused ? 'primary' : ''
-              ) + button('stop', '종료', 'square', 'stop')
-            : canStart
-              ? button('start', '경기 시작', 'play', 'primary')
-              : '') + more
-        : button('join', '사대 연결 안내', 'link-2', 'join')
+      central
+        ? (owner
+            ? button('central', '중앙제어 게임', 'radio', 'central-link')
+            : '<small>중앙제어 게임 · 조작 잠금</small>') +
+          (!connected ? button('join', '사대 연결', 'link-2') : '')
+        : connected
+          ? (active
+              ? button(
+                  paused ? 'resume' : 'pause',
+                  paused ? '재개' : '일시정지',
+                  paused ? 'play' : 'pause',
+                  paused ? 'primary' : ''
+                ) + button('stop', '종료', 'square', 'stop')
+              : canStart
+                ? button('start', '경기 시작', 'play', 'primary')
+                : '') + more
+          : button('join', '사대 연결 안내', 'link-2', 'join')
     }</footer>`;
   if (focused) el.querySelector('[data-action="' + CSS.escape(focused) + '"]')?.focus({ preventScroll: true });
 }
@@ -203,6 +215,7 @@ export function dashboard() {
 async function send(targets, action, args = {}) {
   if (!socket.connected) throw new Error('서버에 다시 연결한 후 시도하세요.');
   async function issue({ lane, connection, version, revision }) {
+    if (centralLane(lane)) return lane + '번 중앙제어 중';
     try {
       const result = await socket
         .timeout(6000)
@@ -246,7 +259,7 @@ async function send(targets, action, args = {}) {
     );
 }
 
-function join(number) {
+export function join(number) {
   const n = number || lanes.find((n) => !isOnline(n)) || 1;
   const body = `<p>사대 컴퓨터에서 아래 주소를 열고 <b>사대 기기</b>를 선택하세요.</p>
     <div class="well wrap">${esc(location.origin)}/?role=lane${me.demo ? '' : '&amp;login=account'}</div>
@@ -322,12 +335,12 @@ function batch(notice) {
       (a) => [a, control[a]]
     )
   );
-  const states = lanes.filter(isOnline).map(get);
+  const states = lanes.filter((n) => isOnline(n) && !centralLane(n)).map(get);
   const form = modal(
     notice ? '안내 메시지' : '일괄 제어',
     (notice ? '' : select('action', '제어할 기능', choices, 'start')) +
       `<div id="command" class="stack"></div><div class="row"><b>대상 사대</b><label class="check"><input id="all" type="checkbox">전체 선택</label></div>
-    <small id="batch-progress" role="status">${lanes.length > pageSize ? '전체 페이지에서 연결된 사대를 표시합니다.' : ''}</small>
+    <small id="batch-progress" role="status">${me.settings.central ? '중앙제어 중인 사로는 제외됩니다.' : lanes.length > pageSize ? '전체 페이지에서 연결된 사대를 표시합니다.' : ''}</small>
     <div class="choices">${states.map((s) => `<label class="check"><input type="checkbox" name="targets" value="${s.lane}">${num(s.lane)}번 · ${status[s.status]}</label>`).join('')}</div>`,
     '적용하기',
     async (data) => {
@@ -505,7 +518,8 @@ export function init() {
     }
     video.close();
     detailLane = null;
-    if (action === 'join') join(n);
+    if (action === 'central') location.hash = 'central';
+    else if (action === 'join') join(n);
     else if (action === 'detail') detail(n, video);
     else if (!n) batch(action === 'notice');
     else single(n, action);
@@ -527,6 +541,9 @@ export function init() {
     live.clear();
     for (const s of list) live.set(s.lane, s);
     refresh();
+  });
+  socket.on('clock', (time) => {
+    clockOffset = time - Date.now();
   });
   socket.on('lane', (s) => {
     const previous = get(s.lane);

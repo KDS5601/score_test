@@ -28,7 +28,7 @@ for (const filename of readdirSync('public', { recursive: true })) {
 }
 files['/icons.svg'] ??= [types['.svg'], readIcons('./'), false];
 files['/socket.io/socket.io.js'] = [types['.js'], text('hosting/client.js')];
-const runtime = ['server/shared.js', 'hosting/live.js', 'hosting/worker.js']
+const runtime = ['server/shared.js', 'server/central.js', 'hosting/live.js', 'hosting/worker.js']
   .map((p) =>
     text(p)
       .replace(/^import .*;$/gm, '')

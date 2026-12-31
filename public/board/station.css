@@ -10,10 +10,18 @@
 #station-lock p { font-size:.65em; color:var(--secondary); }
 #game:not([data-access=free])[data-access] :is(#restore,.play-controls,#mode,.start-panel>*) { visibility:hidden; }
 #game[data-access=staff] .start-panel::before { position:absolute; inset:0; display:grid; place-items:center; content:"직원이 경기를 시작합니다"; font-size:2.3cqw; color:#a7e8ff; }
+#game[data-access=central] .start-panel::before { position:absolute; inset:0; display:grid; place-items:center; content:"중앙제어 게임 · 시작 대기 중"; font-size:2.2cqw; color:#9df5dc; }
+#game[data-access=central] :is(.quick-language,.game-info) { visibility:hidden; }
+#central-time { position:absolute; inset:0; display:flex; align-items:center; justify-content:space-between; background:#10394a; border-left:.42cqw solid currentColor; border-radius:.5cqw; padding:0 1.6cqw; font-size:1.65cqw; color:#86ffdc; font-weight:700; }
+#central-time b { font-size:1.38em; font-variant-numeric:tabular-nums; }
+#central-time[data-state=waiting], #central-time[data-state=paused] { color:#ffda8b; background:#322b23; }
+#central-time[data-state=closed] { color:#ffa6af; background:#411f30; }
 #custom-settings[data-view=locked] #editing-note { visibility:visible; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
 #settings-title { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 @media (orientation:portrait) {
   #station { font-size:10px; gap:2px; }
   #station:has(#sharing:not([hidden])) { bottom:4cqw; }
   #game[data-access=staff] .start-panel::before { font-size:5cqw; }
+  #game[data-access=central] .start-panel::before { font-size:4.6cqw; }
+  #central-time { font-size:3.25cqw; border-radius:2cqw; padding:0 3cqw; }
 }

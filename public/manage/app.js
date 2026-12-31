@@ -1,5 +1,6 @@
 import { $, me, icon, esc, owner, names, socket, dialog, page, failure, actionBar } from './ui.js';
 import { dashboard, updateGames, init } from './dashboard.js';
+import { central, initCentral } from './central.js';
 import { games, ads, records, settings, staff, stores } from './sections.js';
 
 const sections =
@@ -7,6 +8,7 @@ const sections =
     ? { stores: ['매장 관리', 'building-2', stores] }
     : {
         dashboard: ['사대 현황', 'layout-grid', dashboard],
+        ...(owner ? { central: ['중앙제어 게임', 'radio', central] } : {}),
         records: ['경기 기록', 'chart-no-axes-combined', records],
         ...(owner
           ? {
@@ -33,7 +35,10 @@ $('#branch').innerHTML =
 $('#account').innerHTML = icon('circle-user-round') + esc(me.role === 'staff' ? me.name : names[me.role]);
 $('#logout').onclick = () => RH.logout().catch(failure);
 $('nav').innerHTML = Object.entries(sections)
-  .map(([id, [title, ico]]) => `<a href="#${id}">${icon(ico)}${title}</a>`)
+  .map(
+    ([id, [title, ico]]) =>
+      `<a href="#${id}" aria-label="${title}">${icon(ico)}<span>${id === 'central' ? '중앙제어<span class="wide-label"> 게임</span>' : title}</span></a>`
+  )
   .join('');
 let current;
 async function route() {
@@ -56,16 +61,27 @@ async function route() {
 window.addEventListener('hashchange', route);
 if (socket) {
   init();
+  let requested = 0;
   async function refreshStore() {
+    const id = ++requested;
     const user = await RH.api('me');
-    const changed = me.lanes !== user.lanes;
+    if (id !== requested) return;
+    const centralChanged = me.settings.central?.rev !== user.settings.central?.rev;
+    const changed = me.lanes !== user.lanes || centralChanged;
     Object.assign(me, user);
     if (!changed) return;
+    if (centralChanged && dialog.open && ['central', 'dashboard'].includes(current)) dialog.close();
     if (current === 'dashboard') dashboard();
-    if (current === 'staff') await staff();
+    if (current === 'central') central();
+    if (current === 'staff' && !centralChanged) await staff();
     const field = $('#lane-count');
+    if (field) {
+      field.readOnly = !!me.settings.central;
+      $('#central-hint').hidden = !field.readOnly;
+    }
     if (field && field.value === field.defaultValue) field.value = field.defaultValue = String(me.lanes);
   }
+  if (owner) initCentral(refreshStore);
   socket.on('connect', () => refreshStore().catch(failure));
   socket.on('changed', async (topic) => {
     if (topic === 'games') await updateGames().catch(failure);

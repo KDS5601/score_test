@@ -1,4 +1,5 @@
 import { commandFor } from './shared.js';
+import { controlled, centralOnly, saveRegular } from './central.js';
 import { Server } from 'socket.io';
 import { sameSite } from './auth.js';
 
@@ -109,10 +110,10 @@ export function realtime(server, data, lookup) {
           !/^\d{1,100}(\.\d{1,100})?$/.test(m.score)
         )
           return;
+        if (controlled(JSON.parse(allowed(socket)?.settings || '{}').central, lane))
+          return ack({ error: centralOnly });
         run(
-          `INSERT INTO matches VALUES (?,?,?,?,?,?,?,?,?,?)
-          ON CONFLICT(store,lane,started) DO UPDATE SET updated=excluded.updated,elapsed=excluded.elapsed,
-          score=excluded.score,done=excluded.done`,
+          saveRegular,
           store,
           lane,
           m.started,
@@ -135,6 +136,8 @@ export function realtime(server, data, lookup) {
         const fail = (error) => ack({ error });
         const { lane, action, connection, version, revision } = request;
         if (!Number.isInteger(lane)) return fail('사대 번호를 확인하세요.');
+        const user = allowed(socket);
+        if (!user || controlled(JSON.parse(user.settings).central, lane)) return fail(centralOnly);
         const board = devices.get(key(store, lane));
         if (!board?.state) return fail('사대가 연결되어 있지 않습니다.');
         if (
@@ -205,6 +208,14 @@ export function realtime(server, data, lookup) {
     invalidate,
     iceServers,
     count: (store) => states(store).length,
+    busy: (store) =>
+      [...devices.values()]
+        .filter((d) => d.user.store === store && (d.pending || (d.state && d.state.status !== 'idle')))
+        .map((d) => d.user.lane),
+    owns: (user, connection) => {
+      const board = devices.get(key(user.store, user.lane));
+      return board?.id === connection && board?.user.id === user.id;
+    },
     hasLaneAbove: (store, lanes) =>
       [...devices.values()].some((d) => d.user.store === store && d.user.lane > lanes),
     stopVideo: (store) => {

@@ -15,7 +15,8 @@
   <link rel="stylesheet" href="custom.css?v=23">
   <script src="game-library.js?v=23" defer></script>
   <script src="custom.js?v=23" defer></script>
-  <script src="game.js?v=22" defer></script>
+  <script src="game.js?v=23" defer></script>
+  <script src="central.js" defer></script>
   <script src="/socket.io/socket.io.js" defer></script>
   <script src="/video.js" defer></script>
   <script src="remote.js" defer></script>
@@ -30,6 +31,7 @@
     <div class="board">
       <h1 class="sr-only">ROBIN HOOD</h1>
       <header class="controls" lang="ko">
+        <div id="central-time" hidden><span></span><b></b></div>
         <button type="button" id="restore" data-i18n="restore" disabled>직전 경기 불러오기</button>
         <div class="play-controls">
           <button type="button" id="start" data-i18n="start">START</button>
