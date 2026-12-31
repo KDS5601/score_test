@@ -3,6 +3,9 @@
 window.i18n = (() => {
   const messages = {
     ko: {
+      lateEdit: '이후 점수가 있어 이전 엔드에서 경기를 끝낼 수 없습니다.',
+      left: '남은 점수', bang: '뱅!', bustNote: '이번 엔드 0점 · {n}점 남음', hit: '목표 달성!', goal: '목표 {n}점',
+      darts: '다트 {n}', sound: '효과음', next: '다음 엔드', hitNote: '{n}점 성공 · {end}엔드',
       start: 'START', pause: 'PAUSE', resume: 'RESUME', stop: 'STOP', restore: '직전 경기 불러오기',
       elapsed: '경과 시간', started: '시작 시각', mini: '미니', regular: '정규', ranking: '랭킹', rankingLong: '랭킹',
       modeLabel: '경기 방식', camera: '과녁 카메라', menu: '경기 시작', summary: '경기 요약',
@@ -15,6 +18,9 @@ window.i18n = (() => {
       cameraPreview: '과녁 카메라 미리보기', advertisement: '매장 광고', adPlaceholder: '지금 이 자리 광고주 모집'
     },
     en: {
+      lateEdit: 'Later scores prevent finishing on an earlier end.',
+      left: 'Remaining', bang: 'BUST!', bustNote: 'End scores 0 · {n} left', hit: 'Finish!', goal: 'Target {n}',
+      darts: 'Darts {n}', sound: 'Sound', next: 'Next end', hitNote: '{n} points · End {end}',
       start: 'START', pause: 'PAUSE', resume: 'RESUME', stop: 'STOP', restore: 'LOAD LAST GAME',
       elapsed: 'Elapsed', started: 'Started', mini: 'MINI', regular: 'REGULAR', ranking: 'RANKING', rankingLong: 'RANKING',
       modeLabel: 'Game mode', camera: 'Target camera', menu: 'Start game', summary: 'Match summary',
@@ -27,6 +33,9 @@ window.i18n = (() => {
       cameraPreview: 'Preview target camera', advertisement: 'Store advertisement', adPlaceholder: 'Advertise here'
     },
     zh: {
+      lateEdit: '已有后续得分，无法在之前的轮次结束比赛。',
+      left: '剩余分数', bang: '爆分！', bustNote: '本轮 0 分 · 剩余 {n} 分', hit: '达成目标！', goal: '目标 {n} 分',
+      darts: '飞镖 {n}', sound: '音效', next: '下一轮', hitNote: '{n} 分 · 第 {end} 轮',
       start: '开始', pause: '暂停', resume: '继续', stop: '结束', restore: '载入上一场',
       elapsed: '用时', started: '开始时间', mini: '迷你', regular: '标准', ranking: '排名', rankingLong: '排名',
       modeLabel: '比赛模式', camera: '靶面摄像头', menu: '开始比赛', summary: '比赛概要',
@@ -39,6 +48,9 @@ window.i18n = (() => {
       cameraPreview: '预览靶面摄像头', advertisement: '店内广告', adPlaceholder: '广告位招租'
     },
     ja: {
+      lateEdit: '後の得点があるため、前のエンドでは終了できません。',
+      left: '残り点数', bang: 'バースト！', bustNote: 'このエンドは0点 · 残り{n}点', hit: '目標達成！', goal: '目標 {n}点',
+      darts: 'ダーツ {n}', sound: '効果音', next: '次のエンド', hitNote: '{n}点 · 第{end}エンド',
       start: 'スタート', pause: '一時停止', resume: '再開', stop: '終了', restore: '前回の記録を読込',
       elapsed: '経過時間', started: '開始時刻', mini: 'ミニ', regular: '通常', ranking: 'ランク', rankingLong: 'ランキング',
       modeLabel: 'ゲームモード', camera: '的のカメラ', menu: 'ゲーム開始', summary: '試合概要',

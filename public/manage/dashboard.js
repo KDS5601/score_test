@@ -20,6 +20,7 @@ import {
   page,
   dialog,
 } from './ui.js';
+import { endStrip, rankingTable } from './ranking.js';
 
 const pageSize = 24;
 let pageIndex = 0;
@@ -53,8 +54,23 @@ const centralLane = (n) => {
 };
 const isOnline = (n) => get(n).status !== 'offline';
 const cards = () => $('#lanes');
-const badge = (s) => `<span class="tag ${s}">${status[s]}</span>`;
+const badge = (s) =>
+  won(s)
+    ? '<span class="tag playing">목표 달성</span>'
+    : `<span class="tag ${s.status}">${status[s.status]}</span>`;
 const defaultMode = () => me.settings.mode;
+export const dartPresets = () => presets.filter((g) => g.target);
+const won = (s) => !!s.target && s.done;
+const progressTitle = (s) =>
+  s.done
+    ? s.target
+      ? '목표 달성'
+      : '경기 완료'
+    : s.expired
+      ? '시간 종료'
+      : s.target
+        ? esc(s.end) + '엔드 · ' + esc(s.left) + '점 남음'
+        : esc(s.end) + ' / ' + esc(s.ends) + ' 엔드';
 export async function updateGames() {
   presets = (await api('sync', { op: 'read' })).games;
 }
@@ -97,12 +113,13 @@ function card(n) {
   const more = button('detail', locked && owner ? '잠금 설정' : '상세', 'sliders-horizontal');
   el.className = 'lane ' + s.status;
   const focused = el.contains(document.activeElement) ? document.activeElement.dataset.action : null;
-  el.innerHTML = `<div class="row"><h2><span>${num(n)}</span>번 사대</h2>${badge(s.status)}</div>
+  el.innerHTML = `<div class="row"><h2><span>${num(n)}</span>번 사대</h2>${badge(s)}</div>
     ${
       active
         ? `<div class="metrics"><div><small>${esc(s.title)}</small><strong>${esc(s.score)}<small> / ${esc(s.maximum)}점</small></strong></div>
     <div><small>${s.allowance ? '남은 시간' : '경과 시간'}</small><strong data-clock="${n}"></strong></div></div>
-    <div class="end"><progress value="${Number(s.end)}" max="${Number(s.ends)}"></progress>${s.done ? '경기 완료' : s.expired ? '시간 종료' : esc(s.end) + ' / ' + esc(s.ends) + ' 엔드'}</div>`
+    <div class="end"><progress value="${Number(s.target ? s.score : s.end)}" max="${Number(s.target ? s.maximum : s.ends)}"></progress>${progressTitle(s)}</div>
+    ${s.mode === 'ranking' ? endStrip(s.rows, s.confirmed) : ''}`
         : `<div class="waiting">${icon(!connected ? 'monitor-off' : locked ? 'lock-keyhole' : 'target')}
       <div>${!connected ? '연결된 기기가 없습니다' : central ? '중앙에서 경기 시작 대기 중' : locked ? '사대 잠금 중' : esc(s.title) + ' · ' + esc(access[s.access]) + ' 모드'}</div></div>`
     }
@@ -111,15 +128,21 @@ function card(n) {
         ? (owner
             ? button('central', '중앙제어 게임', 'radio', 'central-link')
             : '<small>중앙제어 게임 · 조작 잠금</small>') +
-          (!connected ? button('join', '사대 연결', 'link-2') : '')
+          (!connected
+            ? button('join', '사대 연결', 'link-2')
+            : active && s.mode === 'ranking'
+              ? button('detail', '엔드별 점수', 'target')
+              : '')
         : connected
           ? (active
-              ? button(
-                  paused ? 'resume' : 'pause',
-                  paused ? '재개' : '일시정지',
-                  paused ? 'play' : 'pause',
-                  paused ? 'primary' : ''
-                ) + button('stop', '종료', 'square', 'stop')
+              ? (won(s)
+                  ? ''
+                  : button(
+                      paused ? 'resume' : 'pause',
+                      paused ? '재개' : '일시정지',
+                      paused ? 'play' : 'pause',
+                      paused ? 'primary' : ''
+                    )) + button('stop', '종료', 'square', 'stop')
               : canStart
                 ? button('start', '경기 시작', 'play', 'primary')
                 : '') + more
@@ -284,7 +307,8 @@ export function join(number) {
 function commandFields(action, s) {
   if (action === 'start') {
     const list = { 3: '미니 · 18발', 6: '정규 · 36발', ranking: '랭킹 · 36발' };
-    for (const g of presets) list[g.id] = g.name + ' · ' + g.ends * g.shots + '발';
+    for (const g of presets)
+      list[g.id] = g.name + ' · ' + (g.target ? '다트 ' + g.target : g.ends * g.shots + '발');
     return (
       select('mode', '경기 방식', list, s && list[s.mode] ? s.mode : defaultMode()) +
       input('minutes', '이용 시간 (분)', 'number', 0, 'required min="0" max="720"') +
@@ -370,7 +394,8 @@ function batch(notice) {
     for (const box of form.querySelectorAll('[name=targets]')) {
       const s = get(+box.value);
       box.disabled =
-        !!valid[key] && (!valid[key].includes(s.status) || (key === 'start' && s.access === 'locked'));
+        (won(s) && ['resume', 'time'].includes(key)) ||
+        (!!valid[key] && (!valid[key].includes(s.status) || (key === 'start' && s.access === 'locked')));
       box.checked = !box.disabled;
     }
     $('#all').checked = true;
@@ -391,37 +416,48 @@ function detailScores() {
     dialog.close();
     return;
   }
-  $('#detail-state').innerHTML = badge(s.status) + ' ' + esc(s.title) + ' · ' + esc(access[s.access]) + ' 모드';
+  $('#detail-state').innerHTML =
+    badge(s) + ' ' + esc(s.title) + ' · ' + (centralLane(s.lane) ? '중앙제어' : esc(access[s.access]) + ' 모드');
+  const editable = owner && !centralLane(s.lane) && !won(s);
   $('#scores').innerHTML =
     s.status === 'idle'
       ? ''
       : `<div class="row"><b>${esc(s.score)} / ${esc(s.maximum)}점</b>
-    <span>${esc(s.end)} / ${esc(s.ends)} 엔드</span></div>
-    ${owner ? '<small>칸을 선택하면 점수를 수정할 수 있습니다.</small>' : ''}
+    <span>${progressTitle(s)}</span></div>
+    ${editable ? '<small>칸을 선택하면 점수를 수정할 수 있습니다.</small>' : ''}
     ${s.offset ? '<small>최근 확정한 100개 엔드만 표시합니다.</small>' : ''}
-    <div class="score-grid">${s.rows
-      .map(
-        (row, r) =>
-          `<div><b>${Number(s.offset) + r + 1}</b>${row
+    ${
+      s.mode === 'ranking'
+        ? rankingTable(s.rows, s.confirmed, editable)
+        : `<div class="score-grid">${s.rows
             .map(
-              (v, i) =>
-                `<button type="button" data-shot="${i}" data-row="${Number(s.offset) + r}" ${owner ? '' : 'disabled'}>${esc(v || '–')}</button>`
+              (row, r) =>
+                `<div class="${s.busts?.[r] ? 'busted' : ''}"><b>${Number(s.offset) + r + 1}</b>${row
+                  .map(
+                    (v, i) =>
+                      `<button type="button" data-shot="${i}" data-row="${Number(s.offset) + r}" ${editable ? '' : 'disabled'}>${esc(v || '–')}</button>`
+                  )
+                  .join('')}</div>`
             )
             .join('')}</div>`
-      )
-      .join('')}</div>`;
+    }`;
+}
+export function viewCentralRanking(n) {
+  if (centralLane(n) && get(n).mode === 'ranking') detail(n);
 }
 function detail(n, video) {
   const s = get(n),
     idle = s.status === 'idle';
   detailLane = n;
-  const camera = owner && me.settings.camera;
-  const tools = [
-    ['notice', 'megaphone'],
-    ['language', 'languages'],
-    ...(idle ? [['restore', 'history']] : [['time', 'timer']]),
-    ...(owner ? [['access', 'lock-keyhole'], ...(idle ? [['slides', 'image']] : [])] : []),
-  ];
+  const camera = owner && !centralLane(n) && me.settings.camera;
+  const tools = centralLane(n)
+    ? []
+    : [
+        ['notice', 'megaphone'],
+        ['language', 'languages'],
+        ...(idle ? [['restore', 'history']] : won(s) ? [] : [['time', 'timer']]),
+        ...(owner ? [['access', 'lock-keyhole'], ...(idle ? [['slides', 'image']] : [])] : []),
+      ];
   modal(
     num(n) + '번 사대',
     `<div id="detail-state"></div><div id="scores" class="stack"></div>
@@ -436,7 +472,7 @@ function detail(n, video) {
   detailScores();
   $('#scores').onclick = (e) => {
     const b = e.target.closest('[data-shot]');
-    if (!b || !owner) return;
+    if (!b || !video || !owner || centralLane(n) || won(get(n))) return;
     video.close();
     detailLane = null;
     const snapshot = get(n);

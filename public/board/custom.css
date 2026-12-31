@@ -125,3 +125,32 @@
   [data-mode="custom"] #maximum-value { font-size:3cqw; }
   #composition { font-size:2.4cqw; }
 }
+
+/* Exact-target custom games. */
+.scoring-settings { display:flex; align-items:center; gap:3cqw; }
+.scoring-settings label { display:flex; align-items:center; gap:2cqw; }
+#custom-scoring, #custom-target { height:7.23cqw; padding:0 1.8cqw; border:1px solid var(--border); border-radius:.8cqw; color:#adf0e6; background:var(--surface); }
+#custom-scoring { width:33cqw; cursor:pointer; }
+#custom-target { width:19cqw; }
+#custom-panel #dart-help, #until-goal { color:#9deddf; }
+#custom-panel #dart-help { font-size:2.32cqw; }
+#dart-metric b { color:#73efd0; }
+#dart-sound { position:absolute; right:26%; top:0; font-size:1.02cqw; line-height:1.45; padding:0 .65em; border:1px solid var(--grid); border-radius:.4em; background:#0c2c44; color:var(--secondary); }
+#dart-sound[aria-pressed=true] { color:#a2eed7; }
+#history-block:has(.point[aria-invalid=true]) :is(#composition,#dart-sound) { visibility:hidden; }
+#current.busted .sum, #history .busted .sum { color:#ffa29d; background:#521e31; }
+#history .busted .point { opacity:.67; text-decoration:line-through; }
+#history .hit .sum { color:#87ffda; background:#0a493c; }
+#current .point.unused, #history .point.unused { color:transparent; background:#071a2b; opacity:.45; }
+#dart-result { position:absolute; z-index:2; pointer-events:none; max-width:95%; min-width:64%; display:grid; gap:.4em; padding:1.5em 1.7em; color:#ff9e8f; border:1px solid currentColor; border-radius:1em; background:#310f20ed; text-align:center; font-size:1.55cqw; box-shadow:0 .8em 2em #02081877; }
+#dart-result[data-type=win] { color:#8bffda; background:#053331ed; }
+#dart-result strong { font-size:3.1em; line-height:1.14; letter-spacing:-.05em; }
+#dart-result span { color:white; font-weight:650; overflow-wrap:anywhere; }
+@media (prefers-reduced-motion:no-preference) {
+  #dart-result:not([hidden]) { animation:dart-pop .24s ease-out; }
+  @keyframes dart-pop { from { transform:scale(.86); opacity:0; } 65% { transform:scale(1.04); } }
+}
+@media (orientation:portrait) {
+  #dart-result { font-size:3.3cqw; padding:1em 1.5em; }
+  #dart-sound { font-size:2.55cqw; right:29%; }
+}

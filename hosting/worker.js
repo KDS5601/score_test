@@ -337,7 +337,10 @@ async function serve(req, env, assets) {
     const next = changeCentral(
       user,
       body,
-      busy.map((r) => r.lane)
+      busy.map((r) => r.lane),
+      body.action === 'enable'
+        ? JSON.parse((await one('SELECT library FROM stores WHERE id=?', store)).library)
+        : null
     );
     const result = await run(
       'UPDATE stores SET settings=?,settingsRev=settingsRev+1 WHERE id=? AND settingsRev=?',

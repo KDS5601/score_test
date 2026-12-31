@@ -1,5 +1,5 @@
 import { check, commandFor } from '../server/shared.js';
-import { centralOnly, controlled, saveRegular } from '../server/central.js';
+import { centralOnly, controlled, saveRegular, rankingSheet } from '../server/central.js';
 
 // Leases and compare-and-set commands work across independent Worker instances.
 export const lease = 22000;
@@ -131,7 +131,8 @@ export async function live(db, user, body, settings) {
         m.elapsed,
         m.score,
         m.maximum,
-        Number(!!m.done)
+        Number(!!m.done),
+        rankingSheet(m)
       ),
       q('UPDATE stores SET recordsRev=recordsRev+1 WHERE id=?', store),
     ]);

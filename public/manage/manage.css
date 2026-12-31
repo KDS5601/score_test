@@ -181,3 +181,27 @@ dialog::backdrop{background:#0a1f3977;backdrop-filter:blur(3px)}
   .small-test{display:block;border:1px solid #506783;color:#cddfee;font-size:11px;padding:3px 7px;border-radius:6px}
   #store{max-width:50%;white-space:nowrap;text-overflow:ellipsis}
 }
+
+/* Six ends, two sets. A tinted row includes the end currently being scored. */
+.end-strip { display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); margin:-4px 0 15px; gap:3px }
+.end-strip span { background:var(--mist); text-align:center; border-radius:6px; padding:6px 1px; font-size:15px }
+.end-strip small { display:block; font-size:11px }
+.end-strip span.provisional, .ranking-sheet .provisional { color:var(--green); background:var(--pale) }
+.end-strip .provisional small { color:inherit }
+.ranking-sheet { display:grid; gap:16px; min-width:0 }
+.ranking-sheet section { border:1px solid var(--line); border-radius:11px; overflow:hidden }
+.ranking-sheet .row { padding:10px 12px; background:#e9eff5; font-size:14px }
+.ranking-sheet .row strong { color:var(--green); font-size:16px }
+.ranking-sheet table { border-collapse:collapse; width:100%; table-layout:fixed; text-align:center; font-size:14px }
+.ranking-sheet thead { color:var(--sub); background:#f7f9fc; font-size:12px }
+.ranking-sheet :is(th,td) { padding:4px 1px; border-top:1px solid var(--line); height:34px }
+.ranking-sheet .inner-ten { color:#a96209; font-weight:700 }
+.ranking-sheet button { background:#ffffffbc; min-height:33px; padding:0; width:100%; border-radius:6px }
+.ranking-sheet .provisional button { border-color:#b0ddce }
+.record-ends { margin-top:-22px; background:white; border:1px solid var(--line); border-top:0; border-radius:0 0 13px 13px; padding:4px 16px 12px }
+.record-ends summary { cursor:pointer; color:var(--green); font-size:14px; font-weight:630 }
+.record-ends .ranking-sheet { margin-top:12px }
+.score-grid .busted button { text-decoration:line-through; color:var(--danger); background:#fff2f3 }
+.score-grid .busted:after { content:"뱅!"; color:var(--danger); font-size:13px; font-weight:700 }
+@media(min-width:850px) { .record-ends .ranking-sheet { grid-template-columns:repeat(2,minmax(0,1fr)) } }
+@media(max-width:520px){ .end-strip small{font-size:10px} .ranking-sheet thead{font-size:11px} }

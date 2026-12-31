@@ -23,6 +23,8 @@ import {
   empty,
 } from './ui.js';
 import { updateGames } from './dashboard.js';
+import { Scoring } from '../scoring.js';
+import { rankingTable } from './ranking.js';
 
 function area(name) {
   page.innerHTML = `<section class="stack" id="${name}"></section>`;
@@ -56,6 +58,16 @@ export async function games() {
       input('name', '게임 이름', 'text', game.name, 'required maxlength="128"') +
         input('description', '게임 설명', 'text', game.description, 'maxlength="512"') +
         '<div class="two">' +
+        select('scoring', '점수 방식', Scoring.choices, Scoring.picker(game.target)) +
+        input(
+          'target',
+          '목표 점수',
+          'number',
+          game.target || 501,
+          'min="1" max="999999" step="1" inputmode="numeric" required'
+        ) +
+        '</div><small id="dart-help" hidden>목표 점수에 정확히 도달하면 성공합니다. 초과하면 뱅! 해당 엔드는 0점이 되고 다음 엔드로 이어집니다.</small>' +
+        '<div class="two">' +
         input('ends', '엔드 수', 'number', game.ends || 3, 'min="1" max="9999" required') +
         input('shots', '엔드당 발수', 'number', game.shots || 6, 'min="1" max="8" required') +
         '</div><div class="two">' +
@@ -70,7 +82,8 @@ export async function games() {
           ...game,
           ...data,
           shots: +data.shots,
-          ends: +data.ends,
+          target: Scoring.targetFor(data.scoring, data.target),
+          ends: +data.ends || game.ends || 3,
           seconds: +data.seconds || 180,
           high: !!data.high,
           decimal: !!data.decimal,
@@ -79,8 +92,14 @@ export async function games() {
     );
     const sync = () => {
       form.elements.seconds.disabled = form.elements.scope.value === 'none';
+      const { scoring, target, ends } = form.elements;
+      const darts = scoring.value !== 'sum';
+      target.disabled = target.closest('label').hidden = scoring.value !== 'custom';
+      ends.disabled = ends.closest('label').hidden = darts;
+      $('#dart-help').hidden = !darts;
     };
     form.elements.scope.onchange = sync;
+    form.elements.scoring.onchange = sync;
     sync();
   };
   $('#actions button').onclick = () => edit();
@@ -99,7 +118,7 @@ export async function games() {
           esc(g.name),
           [
             g.description,
-            g.ends + '엔드 × ' + g.shots + '발',
+            g.target ? '다트 ' + g.target + ' · 엔드당 ' + g.shots + '발' : g.ends + '엔드 × ' + g.shots + '발',
             scopes[g.scope] + (g.scope !== 'none' ? ' ' + g.seconds + '초' : ''),
           ]
             .filter(Boolean)
@@ -326,19 +345,26 @@ export async function records() {
   const data = await api('records?days=' + days);
   const count = data.summary.reduce((sum, item) => sum + item.count, 0);
   const duration = data.summary.reduce((sum, item) => sum + item.total, 0);
+  function breakdown(m) {
+    if (m.mode !== 'ranking' || !m.sheet) return '';
+    const { scores, draft } = JSON.parse(m.sheet);
+    const values = draft?.some(Boolean) ? [...scores, draft] : scores;
+    return `<details class="record-ends"><summary>엔드별 점수</summary>${rankingTable(values, scores.length)}</details>`;
+  }
   const rows = (list) =>
     list
-      .map((m) =>
-        row(
-          num(m.lane) + '번 · ' + esc(m.title),
-          date.format(m.updated) +
-            ' · ' +
-            clock(m.elapsed) +
-            ' · ' +
-            (m.done ? '완료' : m.sheet ? '일부 입력' : '중도 종료'),
-          `<strong>${esc(m.score)} / ${m.maximum}점</strong>`,
-          0
-        )
+      .map(
+        (m) =>
+          row(
+            num(m.lane) + '번 · ' + esc(m.title),
+            date.format(m.updated) +
+              ' · ' +
+              clock(m.elapsed) +
+              ' · ' +
+              (m.done ? '완료' : m.sheet ? '일부 입력' : '중도 종료'),
+            `<strong>${esc(m.score)} / ${m.maximum}점</strong>`,
+            0
+          ) + breakdown(m)
       )
       .join('');
   box.innerHTML = `<div class="two"><div class="panel"><p>기록된 경기</p><h1>${count}회</h1></div>

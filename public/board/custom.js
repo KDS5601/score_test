@@ -8,6 +8,9 @@ const customMenu = (() => {
   const maxShots = 8;
   const defaults = { ends: 3, shots: 6, scope: 'game', seconds: 180, high: true, decimal: true };
   const shotPicker = get('custom-shots');
+  const scoring = get('custom-scoring');
+  const target = get('custom-target');
+  for (const [id, label] of Object.entries(Scoring.choices)) scoring.add(new Option(label, id));
   for (let n = 1; n <= maxShots; n++) shotPicker.add(new Option(n + '발', n));
   const examples = [
     {
@@ -48,6 +51,7 @@ const customMenu = (() => {
       game.ends > 0 &&
       game.ends <= 9999 &&
       (game.shots === undefined || validShots(game.shots)) &&
+      (game.target === undefined || Scoring.validTarget(game.target)) &&
       ['none', 'game', 'end'].includes(game.scope) &&
       Number.isInteger(game.seconds) &&
       game.seconds > 0 &&
@@ -104,7 +108,9 @@ const customMenu = (() => {
         const title = document.createElement('strong');
         title.textContent = game.name;
         const description = document.createElement('small');
-        description.textContent = game.description;
+        description.textContent = [game.target && '다트 ' + game.target, game.description]
+          .filter(Boolean)
+          .join(' · ');
         card.append(title, description);
         card.onclick = () => settings('locked', game);
         return card;
@@ -132,6 +138,17 @@ const customMenu = (() => {
     get('minutes').disabled = get('seconds').disabled = value === 'none' || view === 'locked';
   }
 
+  function updateScoring() {
+    const darts = scoring.value !== 'sum';
+    const manual = scoring.value === 'custom';
+    get('target-field').hidden = !manual;
+    target.disabled = !manual || view === 'locked';
+    for (const id of ['less', 'custom-ends', 'more']) get(id).hidden = darts;
+    get('dart-help').hidden = get('until-goal').hidden = !darts;
+    get('settings-error').textContent = '';
+  }
+  scoring.onchange = updateScoring;
+
   function settings(next, game) {
     view = next;
     draft = { ...defaults, ...game };
@@ -150,6 +167,10 @@ const customMenu = (() => {
     for (const field of form.querySelectorAll('input, [data-scope]')) field.disabled = locked;
     shotPicker.value = draft.shots;
     shotPicker.disabled = locked;
+    scoring.value = Scoring.picker(draft.target);
+    scoring.disabled = locked;
+    target.value = draft.target || 501;
+    updateScoring();
     updateEnds(0);
     scope(draft.scope);
     get('extras').open = false;
@@ -168,6 +189,8 @@ const customMenu = (() => {
 
   function finish() {
     if (!form.reportValidity()) return;
+    if (scoring.value === 'sum') delete draft.target;
+    else draft.target = Scoring.targetFor(scoring.value, target.value);
     if (draft.scope !== 'none') draft.seconds = Number(get('minutes').value) * 60 + Number(get('seconds').value);
     if (!valid(draft)) {
       get('settings-error').textContent = '제한 시간을 1초 이상으로 설정하세요.';
