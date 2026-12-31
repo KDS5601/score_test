@@ -4,11 +4,27 @@ const form = find('#signin');
 const fields = form.elements;
 const recent = find('#return-device');
 const params = new URLSearchParams(location.search);
-const demoLanes = Number(document.body.dataset.demoLanes);
+let demoLanes = Number(document.body.dataset.demoLanes);
 let demo = demoLanes > 0 && params.get('login') !== 'account';
 const titles = { manager: '관리자 화면 열기', staff: '직원 화면 열기', lane: '점수판 열기' };
 const deviceKey = () => (demo ? 'score-test.demo-device' : 'score-test.device');
 let role;
+function laneRange() {
+  fields.lane.max = demo ? demoLanes : 64;
+  find('#lane-label').textContent = demo ? `사대 번호 (1~${demoLanes})` : '사대 번호';
+}
+async function updateRange() {
+  if (!demo || role !== 'lane' || document.hidden) return;
+  try {
+    const { lanes } = await RH.api('demo-lanes');
+    if (lanes) demoLanes = lanes;
+    laneRange();
+  } catch {
+    // Keep the range rendered by the server. Login validates it again.
+  }
+}
+document.addEventListener('visibilitychange', updateRange);
+fields.lane.addEventListener('focus', updateRange);
 function setRole(value) {
   role = value;
   document.body.classList.toggle('demo', demo);
@@ -19,8 +35,7 @@ function setRole(value) {
   find('#mode').textContent = demo ? '기존 계정으로 로그인' : '비밀번호 없이 테스트하기';
   find('#switch').hidden = demo;
   find('[type=submit]').textContent = demo ? titles[value] : '로그인';
-  fields.lane.max = demo ? demoLanes : 64;
-  find('#lane-label').textContent = demo ? `사대 번호 (1~${demoLanes})` : '사대 번호';
+  laneRange();
   fields.password.disabled = find('#password-field').hidden = demo;
   find('.tabs').hidden = value === 'master';
   find('#switch').innerHTML =
@@ -38,6 +53,7 @@ function setRole(value) {
   find('.error').textContent = '';
   recent.hidden = true;
   if (value === 'lane') {
+    updateRange();
     try {
       const id = localStorage.getItem(deviceKey());
       if (id && /^[\w-]{32}$/.test(id)) {

@@ -46,8 +46,10 @@ export async function createApp(dir = process.env.DATA_DIR || root + 'data') {
   });
   const sprite = readIcons(root);
   app.get('/icons.svg', (_, res) => res.type('svg').send(sprite));
-  const login = loginPage(readFileSync(root + 'public/index.html', 'utf8'), data.demoEnabled);
-  app.get(['/', '/index.html'], (_, res) => res.set('Cache-Control', 'no-cache').send(login));
+  const login = readFileSync(root + 'public/index.html', 'utf8');
+  app.get(['/', '/index.html'], (_, res) =>
+    res.set('Cache-Control', 'no-cache').send(loginPage(login, data.demoLanes()))
+  );
   app.use(express.static(root + 'public', { index: false }));
   app.use((error, req, res, next) => {
     const status = error.name === 'MulterError' ? 413 : error.status || 500;

@@ -205,6 +205,8 @@ export function realtime(server, data, lookup) {
     invalidate,
     iceServers,
     count: (store) => states(store).length,
+    hasLaneAbove: (store, lanes) =>
+      [...devices.values()].some((d) => d.user.store === store && d.user.lane > lanes),
     stopVideo: (store) => {
       for (const [id, [s]] of calls) if (s.user.store === store) endCall(id);
     },

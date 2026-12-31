@@ -1,7 +1,8 @@
 // HTTP service for the hosted test site. The Node edition uses Socket.IO instead.
 import { check, code, label, defaults, examples, changeGames, commandFor } from '../server/shared.js';
 import { demoStore, demoSeed, demoLogin, loginPage, checkDemoWrite } from '../server/shared.js';
-import { live } from './live.js';
+import { sinchon, storeSettings, occupiedLanes } from '../server/shared.js';
+import { live, lease } from './live.js';
 
 const encode = (text) => new TextEncoder().encode(text);
 const base64 = (bytes) =>
@@ -47,7 +48,7 @@ function sql(db) {
 }
 
 async function login(req, env, db, form, issue, demo) {
-  const { q, one, batch, storeRow } = db;
+  const { q, one, run, batch, storeRow } = db;
   const ip = (demo ? 'demo-' : '') + (await digest(req.headers.get('cf-connecting-ip') || 'local'));
   const now = Date.now();
   const attempts = await one(
@@ -61,9 +62,9 @@ async function login(req, env, db, form, issue, demo) {
   );
   check(attempts.count <= 30, '요청이 많습니다. 1분 후 다시 시도하세요.', 429);
   if (demo) {
-    const entry = demoLogin(env.PUBLIC_DEMO === '1', form);
-    if (!(await one('SELECT 1 FROM stores WHERE id=?', demoStore)))
-      await batch(demoSeed().map((args) => q(...args)));
+    const shop = await one('SELECT lanes FROM stores WHERE id=?', demoStore);
+    const entry = demoLogin(env.PUBLIC_DEMO === '1', form, shop?.lanes ?? sinchon.lanes);
+    if (!shop) await batch(demoSeed().map((args) => q(...args)));
     await batch([
       q('DELETE FROM attempts WHERE start<?', now - day),
       q('DELETE FROM sessions WHERE expires<=?', now),
@@ -80,7 +81,7 @@ async function login(req, env, db, form, issue, demo) {
     await batch([
       q(
         'INSERT OR IGNORE INTO stores(id,name,lanes,settings,library) VALUES(?,?,?,?,?)',
-        ...storeRow('sinchon', '신촌점', 6)
+        ...storeRow(sinchon.id, sinchon.name, sinchon.lanes)
       ),
       ...['master', 'owner', 'lane', 'staff'].map((r) =>
         q('INSERT OR IGNORE INTO accounts VALUES(?,?,?,?)', r === 'master' ? '' : 'sinchon', r, r, initial[r])
@@ -96,6 +97,9 @@ async function login(req, env, db, form, issue, demo) {
   )
     invalid();
   const shop = await one('SELECT * FROM stores WHERE id=?', store);
+  if (store === sinchon.id && shop?.name === '신촌점') {
+    await run("UPDATE stores SET name=? WHERE id=? AND name='신촌점'", sinchon.name, store);
+  }
   check(!store || shop?.enabled, '현재 이용이 중지된 매장입니다.', 403);
   const lane = role === 'lane' ? form.lane : 0;
   if (role === 'lane') check(Number.isInteger(lane) && lane >= 1 && lane <= shop.lanes, '사대 번호를 확인하세요.');
@@ -123,7 +127,10 @@ async function serve(req, env, assets) {
     if (!asset) return new Response('Not found', { status: 404 });
     const [mime, content, binary] = asset;
     const headers = { 'Content-Type': mime, 'Cache-Control': binary ? 'public,max-age=86400' : 'no-cache' };
-    if (index) return new Response(loginPage(content, env.PUBLIC_DEMO === '1'), { headers });
+    if (index && env.PUBLIC_DEMO === '1') {
+      const shop = await sql(env.DB).one('SELECT lanes FROM stores WHERE id=?', demoStore);
+      return new Response(loginPage(content, shop?.lanes ?? sinchon.lanes), { headers });
+    }
     return new Response(binary ? Uint8Array.from(atob(content), (x) => x.charCodeAt(0)) : content, {
       headers,
     });
@@ -143,13 +150,19 @@ async function serve(req, env, assets) {
   }
   const db = sql(env.DB);
   const { q, one, all, run, batch, storeRow } = db;
+  if (!post && path === '/api/demo-lanes') {
+    if (env.PUBLIC_DEMO !== '1') return json({ lanes: 0 });
+    const shop = await one('SELECT lanes FROM stores WHERE id=?', demoStore);
+    return json({ lanes: shop?.lanes ?? sinchon.lanes });
+  }
   async function issue(store, name, lane, hash) {
     const sid = random(),
       token = random(),
       ttl = lane && store !== demoStore ? 30 * day : day / 2;
     const inserted = await run(
       `INSERT INTO sessions SELECT ?,?,store,name,?,? FROM accounts
-      WHERE store=? AND name=? AND (password=? OR ? IS NULL)`,
+      WHERE store=? AND name=? AND (password=? OR ? IS NULL)
+        AND (?=0 OR EXISTS(SELECT 1 FROM stores WHERE id=accounts.store AND lanes>=?))`,
       sid,
       await digest(token),
       lane,
@@ -157,7 +170,9 @@ async function serve(req, env, assets) {
       store,
       name,
       hash,
-      hash
+      hash,
+      lane,
+      lane
     );
     if (!inserted.meta.changes) invalid();
     return json({ sid, path: (lane ? '/board/' : '/manage/') + '?sid=' + sid }, 200, {
@@ -182,7 +197,8 @@ async function serve(req, env, assets) {
       `SELECT s.id,s.store,s.name,s.lane,s.expires,a.role,b.name AS branch,
     b.lanes,b.settings,b.settingsRev,b.gamesRev,b.slidesRev,b.recordsRev
     FROM sessions s JOIN accounts a ON s.store=a.store AND s.name=a.name
-    LEFT JOIN stores b ON b.id=s.store WHERE s.id=? AND s.digest=? AND s.expires>? AND (a.role='master' OR b.enabled=1)`,
+    LEFT JOIN stores b ON b.id=s.store WHERE s.id=? AND s.digest=? AND s.expires>?
+      AND (a.role='master' OR (b.enabled=1 AND s.lane<=b.lanes))`,
       sid,
       await digest(cookie.slice(key.length)),
       Date.now()
@@ -301,26 +317,41 @@ async function serve(req, env, assets) {
   }
   if (method === 'POST settings') {
     permit('owner');
-    const { mode, language, ads, camera, seconds } = body;
-    check(
-      ['3', '6', 'ranking'].includes(mode) &&
-        ['ko', 'en', 'zh', 'ja'].includes(language) &&
-        typeof ads === 'boolean' &&
-        typeof camera === 'boolean' &&
-        Number.isInteger(seconds) &&
-        seconds >= 5 &&
-        seconds <= 600
-    );
+    const { settings: next, lanes: count } = storeSettings(body, user);
+    // Check station leases inside the write so a newly connected lane cannot be removed.
     const updates = [
       q(
-        'UPDATE stores SET settings=?,settingsRev=settingsRev+1 WHERE id=?',
-        stringify({ mode, language, ads, camera, seconds }),
-        store
+        `UPDATE stores SET settings=?,lanes=?,settingsRev=settingsRev+1 WHERE id=? AND settingsRev=?
+          AND NOT EXISTS(SELECT 1 FROM stations WHERE store=? AND lane>? AND seen>?)
+          RETURNING lanes`,
+        stringify(next),
+        count,
+        store,
+        user.settingsRev,
+        store,
+        count,
+        Date.now() - lease
       ),
     ];
-    if (!camera) updates.push(q('DELETE FROM calls WHERE store=?', store));
-    await batch(updates);
-    return ok();
+    if (count < lanes) {
+      updates.push(
+        q('DELETE FROM sessions WHERE store=? AND lane>(SELECT lanes FROM stores WHERE id=?)', store, store)
+      );
+      updates.push(
+        q('DELETE FROM calls WHERE store=? AND lane>(SELECT lanes FROM stores WHERE id=?)', store, store)
+      );
+    }
+    if (!next.camera && settings.camera)
+      updates.push(
+        q(
+          "DELETE FROM calls WHERE store=? AND (SELECT json_extract(settings,'$.camera') FROM stores WHERE id=?)=0",
+          store,
+          store
+        )
+      );
+    const [saved] = await batch(updates);
+    check(saved.results.length, count < lanes ? occupiedLanes : '설정이 변경되었습니다. 다시 확인하세요.', 409);
+    return json({ ok: true, lanes: count, settings: next });
   }
   if (method === 'POST sync') {
     const saved = await one('SELECT library FROM stores WHERE id=?', store);

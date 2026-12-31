@@ -92,6 +92,27 @@ test(
     const manager = await connect(a);
     const other = await connect(b);
     const employee = await connect(staff);
+    await t.test('per-store lane count survives reconnect and prevents removing an online lane', async () => {
+      const update = (user, lanes) => request('settings', user, { lanes });
+      const profile = async (user) => (await request('me', user)).json();
+      assert.equal((await profile(a)).lanes, 10);
+      assert.equal((await update(staff, 5)).status, 403);
+      assert.equal((await update(a, 65)).status, 400);
+      const station = await request('open', a, { lane: 10 });
+      const device = { ...(await station.json()), cookie: station.headers.get('set-cookie').split(';')[0] };
+      const client = await connect(device);
+      assert.equal((await update(a, 9)).status, 409);
+      assert.equal((await profile(device)).lane, 10);
+      const left = once(manager, 'offline');
+      client.close();
+      await left;
+      assert.equal((await update(a, 9)).status, 200);
+      assert.equal((await request('open', a, { lane: 10 })).status, 400);
+      assert.equal((await profile(staff)).lanes, 9);
+      assert.equal((await profile(b)).lanes, 3);
+      assert.equal((await update(a, 10)).status, 200);
+      assert.equal((await request('me', device)).status, 401);
+    });
     const state = {
       lane: 3,
       version: 1,
