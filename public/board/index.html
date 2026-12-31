@@ -10,12 +10,14 @@
   <link rel="stylesheet" href="style.css?v=21">
   <link rel="stylesheet" href="station.css">
   <script src="/core.js" defer></script>
-  <script src="i18n.js?v=21" defer></script>
+  <script src="i18n.js?v=24" defer></script>
+  <script type="module" src="/scoring.js"></script>
   <script src="slides.js?v=21" defer></script>
-  <link rel="stylesheet" href="custom.css?v=23">
+  <link rel="stylesheet" href="custom.css?v=24">
   <script src="game-library.js?v=23" defer></script>
-  <script src="custom.js?v=23" defer></script>
-  <script src="game.js?v=23" defer></script>
+  <script src="custom.js?v=24" defer></script>
+  <script src="darts.js" defer></script>
+  <script src="game.js?v=24" defer></script>
   <script src="central.js" defer></script>
   <script src="/socket.io/socket.io.js" defer></script>
   <script src="/video.js" defer></script>
@@ -57,6 +59,7 @@
       </header>
       <section class="camera" data-i18n-aria="camera">
         <video id="video" playsinline muted autoplay></video>
+        <div id="dart-result" role="status" hidden><strong></strong><span></span></div>
         <span id="camera-status" role="status"></span>
         <div id="slides" data-i18n-aria="advertisement" hidden><strong data-i18n="adPlaceholder">지금 이 자리 광고주 모집</strong></div>
         <button type="button" id="camera-toggle" data-i18n-aria="cameraPreview" aria-controls="video slides" aria-pressed="false"></button>
@@ -83,7 +86,7 @@
         <div id="custom-list">
           <div class="panel-title"><h2>커스텀 게임</h2><button class="plain" id="custom-back">시작 화면으로</button></div>
           <div class="direct">
-            <div><strong>사용자 지정</strong><small>발수와 제한 시간을 직접 설정</small></div>
+            <div><strong>사용자 지정</strong><small>합산 또는 다트 301·501·701과 목표 점수 설정</small></div>
             <button class="cut primary" id="custom-new">설정하기</button>
           </div>
           <h3>저장된 게임 <small id="sync-status" role="status"></small></h3>
@@ -97,11 +100,17 @@
             </div>
           </div>
           <div id="editing-note"></div>
+          <div class="scoring-settings">
+            <label>점수 방식 <select id="custom-scoring"></select></label>
+            <label id="target-field" hidden>목표 점수 <input id="custom-target" type="number" min="1" max="999999" step="1" inputmode="numeric" required disabled></label>
+          </div>
+          <small id="dart-help" hidden>목표에 딱 맞으면 성공! 초과하면 뱅! 해당 엔드는 0점입니다.</small>
           <div class="end-row">
             <label>엔드당 발수 <select id="custom-shots"></select></label>
             <button class="cut" type="button" id="less" aria-label="엔드 줄이기">−</button>
             <output class="cut" id="custom-ends"></output>
             <button class="cut" type="button" id="more" aria-label="엔드 늘리기">+</button>
+            <span id="until-goal" hidden>목표 달성까지 진행</span>
           </div>
           <div class="limit-row">
             제한 시간
@@ -133,7 +142,8 @@
       <section class="score-panel" data-i18n-aria="scorecard">
         <section class="summary" data-i18n-aria="summary">
           <div class="total-score"><span data-i18n="totalScore">TOTAL SCORE</span><div><b id="total-value">0</b><span id="maximum-value">/ 360</span></div></div>
-          <div class="metric"><span data-i18n="average">평균</span><b id="average-value">0.00</b></div>
+          <div class="metric" id="average-metric"><span data-i18n="average">평균</span><b id="average-value">0.00</b></div>
+          <div class="metric" id="dart-metric" hidden><span data-i18n="left">남은 점수</span><b id="dart-left"></b></div>
           <div class="metric"><span>X-10</span><b id="x-count">0회</b></div>
         </section>
         <div class="score-area">
@@ -146,6 +156,7 @@
           <div id="history-block">
             <h2 class="section-title" data-i18n="scorecard">점수표</h2>
             <span id="composition" lang="ko"></span>
+            <button type="button" id="dart-sound" hidden></button>
             <span id="history-warning" class="score-warning" role="alert" data-i18n="scoreWarning"></span>
             <div class="table-frame history-frame"><table id="history" data-i18n-aria="scorecard"></table></div>
           </div>

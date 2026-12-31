@@ -1,5 +1,5 @@
 import { commandFor } from './shared.js';
-import { controlled, centralOnly, saveRegular } from './central.js';
+import { controlled, centralOnly, saveRegular, rankingSheet } from './central.js';
 import { Server } from 'socket.io';
 import { sameSite } from './auth.js';
 
@@ -123,7 +123,8 @@ export function realtime(server, data, lookup) {
           m.elapsed,
           m.score,
           m.maximum,
-          Number(!!m.done)
+          Number(!!m.done),
+          rankingSheet(m)
         );
         ack(true);
         io.to(managers).emit('changed', 'records');

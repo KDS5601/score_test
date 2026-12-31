@@ -139,6 +139,77 @@ const assert = require('node:assert/strict');
     await click(staff, 1, 'pause');
     await wait(demo, 1, 'paused');
     assert.ok(await testLane.locator('#current input').first().isDisabled());
+    await click(demo, 1, 'stop');
+    await ok(demo);
+    await wait(staff, 1, 'idle');
+    await click(staff, 1, 'start');
+    await staff.selectOption('#modal [name=mode]', 'ranking');
+    await ok(staff);
+    await wait(demo, 1, 'playing');
+    const firstShot = testLane.locator('#current input').first();
+    await firstShot.fill('X');
+    await testLane.locator('#current input').nth(1).pressSequentially('24');
+    await testLane.click('#confirm');
+    await firstShot.fill('8');
+    await testLane.click('#confirm');
+    await firstShot.fill('7');
+    for (const viewer of [staff, demo]) {
+      await viewer.waitForFunction(
+        () => document.querySelector('#lane-1 .end-strip .provisional b')?.textContent === '7'
+      );
+      assert.deepEqual(await viewer.locator('#lane-1 .end-strip b').allTextContents(), [
+        '12',
+        '8',
+        '7',
+        '–',
+        '–',
+        '–',
+      ]);
+      await click(viewer, 1, 'detail');
+      assert.equal(await viewer.locator('#scores .ranking-sheet section').count(), 2);
+      assert.equal(await viewer.locator('#scores .ranking-sheet .row strong').first().innerText(), '27점');
+      assert.equal(await viewer.locator('#scores .ranking-sheet [data-shot]').count(), viewer === staff ? 0 : 18);
+      assert.ok(
+        await viewer.evaluate(
+          () => document.querySelector('dialog').scrollWidth <= document.querySelector('dialog').clientWidth
+        )
+      );
+      await viewer.click('#close');
+    }
+    await click(demo, 1, 'stop');
+    await ok(demo);
+    await staff.click('[href="#records"]');
+    await staff.click('.record-ends summary');
+    assert.equal(await staff.locator('.record-ends .ranking-sheet .row strong').first().innerText(), '27점');
+    console.log('PASS: staff and manager live ranking ends, X count, set total and saved breakdown.');
+    await demo.click('[href="#games"]');
+    await click(demo, 0, 'add');
+    await demo.fill('#fields [name=name]', '대회 501');
+    await demo.selectOption('#fields [name=scoring]', 'darts501');
+    await demo.check('#fields [name=high]');
+    await ok(demo);
+    await demo.getByText('대회 501', { exact: true }).waitFor();
+    await demo.click('[href="#central"]');
+    await demo.selectOption('#central [name=mode]', { label: '대회 501 · 다트 501' });
+    await demo.click('#enable-central');
+    await demo.click('#central-action[data-command=start]');
+    await testLane.waitForSelector('#central-time[data-state=open]');
+    await firstShot.fill('499');
+    await testLane.click('#confirm');
+    await demo.getByText('499점', { exact: true }).waitFor();
+    await firstShot.fill('10');
+    await testLane.click('#confirm');
+    await testLane.waitForSelector('#history .busted');
+    await demo.getByText('2엔드', { exact: true }).waitFor();
+    await firstShot.fill('2');
+    await testLane.click('#confirm');
+    await demo.getByText('목표 달성', { exact: true }).waitFor();
+    await testLane.reload();
+    await testLane.waitForSelector('#dart-result[data-type=win]');
+    assert.equal(await testLane.textContent('#total-value'), '501');
+    assert.ok(await firstShot.isDisabled());
+    await finishRoom(demo);
+    console.log('PASS: custom darts preset, central 501, bust, win, authoritative score after reconnect.');
     await wait(desk, 1, 'idle');
     for (const tab of [testLane, staff, demo]) await tab.context().close();
     console.log('PASS: passwordless manager, staff and lane operate separately from the protected store.');
@@ -199,6 +270,7 @@ const assert = require('node:assert/strict');
     }
     await finishRoom(phone);
     await a.waitForSelector('#menu-start');
+    await desk.selectOption('#central [name=mode]', 'ranking');
     await desk.click('#enable-central');
     await b.waitForSelector('#game[data-access=central]');
     await desk.click('#central-action[data-command=start]');
@@ -206,6 +278,11 @@ const assert = require('node:assert/strict');
     await phase('open', b);
     const round = (p) => p.evaluate(() => window.centralGame.until);
     assert.equal(await round(a), await round(b));
+    await a.locator('#current input').first().fill('X');
+    await desk.click('[data-ranking="1"]');
+    await desk.locator('#scores .ranking-sheet .row strong').filter({ hasText: '10점' }).waitFor();
+    assert.equal(await desk.locator('#scores [data-shot]').count(), 0);
+    await desk.click('#close');
     await finishRoom(desk);
     await b.waitForSelector('#menu-start');
     await phone.click('[href="#dashboard"]');

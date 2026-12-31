@@ -1,3 +1,5 @@
+import { Scoring } from '../public/scoring.js';
+
 export function check(ok, message = '입력값을 확인해 주세요.', status = 400) {
   if (!ok) throw Object.assign(new Error(message), { status });
 }
@@ -106,7 +108,8 @@ export function checkDemoWrite(path, body) {
 }
 
 function preset(game) {
-  const { name, description, shots, ends, scope, seconds, high, decimal } = game;
+  const { name, description, shots, ends, scope, seconds, high, decimal, target = 0 } = game;
+  check(target === 0 || Scoring.validTarget(target), '다트 목표는 1~999,999 사이의 정수로 입력하세요.');
   check(
     typeof description === 'string' &&
       description.length <= 512 &&
@@ -124,7 +127,17 @@ function preset(game) {
       typeof decimal === 'boolean',
     '경기 설정을 확인하세요.'
   );
-  return { name: label(name, 128), description, shots, ends, scope, seconds, high, decimal };
+  return {
+    name: label(name, 128),
+    description,
+    shots,
+    ends,
+    scope,
+    seconds,
+    high,
+    decimal,
+    ...(target ? { target } : {}),
+  };
 }
 
 export function changeGames(library, { game, op, step }) {

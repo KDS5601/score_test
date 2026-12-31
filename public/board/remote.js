@@ -143,9 +143,9 @@ if (RH.station)
     function state() {
       const mode = root.dataset.mode;
       const draft = [...current.querySelectorAll('input')].map((el) => el.value);
-      const complete = scores.length === ends;
+      const complete = gameComplete();
       const rows = scores.slice(-100);
-      if (!complete) rows.push(draft);
+      if (!complete && !scores[endIndex]) rows.push(draft);
       return {
         status: !activeGame ? 'idle' : resumedAt === null ? 'paused' : 'playing',
         mode,
@@ -154,7 +154,11 @@ if (RH.station)
         allowance,
         title: mode === 'custom' ? byId('custom-title').textContent : RH.modes[mode],
         score: byId('total-value').textContent,
-        maximum: shots * ends * 10,
+        maximum: rules?.target || shots * ends * 10,
+        target: rules?.target,
+        left: darts ? byId('dart-left').textContent : undefined,
+        busts: darts?.turns.slice(-100).map((turn) => turn.bust),
+        confirmed: scores.length,
         ends,
         end: endIndex + 1,
         done: complete,
@@ -206,8 +210,13 @@ if (RH.station)
     }
     window.recordMatch = () => {
       if (!startedAt || window.centralGame) return;
-      const { started, mode, title, maximum, score, done } = state();
+      const { started, mode, title, maximum, score, done, rows } = state();
       const record = { started, mode, title, maximum, score, done, elapsed: Math.floor(elapsedMs()) };
+      if (mode === 'ranking')
+        record.ranking = {
+          scores: scores.map((row) => [...row]),
+          draft: done ? [] : rows.at(-1).map((value) => (scorePattern.test(value) ? value : '')),
+        };
       const index = results.findIndex((m) => m.started === started);
       if (index >= 0) results[index] = record;
       else results.push(record);
@@ -240,6 +249,7 @@ if (RH.station)
       const confirmed = row < scores.length;
       if (
         !activeGame ||
+        darts?.won ||
         expired ||
         row < 0 ||
         row > endIndex ||
@@ -249,6 +259,7 @@ if (RH.station)
       )
         return false;
       if (confirmed) {
+        if (darts) return editDart(row, shot, value);
         scores[row][shot] = value;
         renderHistory();
         if (row === endIndex) renderCurrent();
@@ -290,7 +301,7 @@ if (RH.station)
       else if (action === 'pause' && activeGame && resumedAt !== null) pause.click();
       else if (action === 'resume' && activeGame && resumedAt === null && !pause.disabled) pause.click();
       else if (action === 'stop' && activeGame) stop.click();
-      else if (action === 'time' && activeGame) {
+      else if (action === 'time' && activeGame && !darts?.won) {
         const next = value === 0 ? 0 : (allowance || Math.floor(elapsedMs())) + value * 60000;
         if ((value && next <= elapsedMs()) || next > 720 * 60000)
           return '남은 시간과 최대 이용 시간(12시간)을 확인하세요.';

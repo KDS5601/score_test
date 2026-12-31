@@ -97,7 +97,11 @@ export function stores(app, data, live) {
   });
   app.post('/api/central', owner, (req, res) => {
     const { store } = req.user;
-    const settings = changeCentral(req.user, req.body, live.busy(store));
+    const library =
+      req.body.action === 'enable'
+        ? JSON.parse(get('SELECT library FROM stores WHERE id=?', store).library)
+        : null;
+    const settings = changeCentral(req.user, req.body, live.busy(store), library);
     run('UPDATE stores SET settings=? WHERE id=?', JSON.stringify(settings), store);
     notify(store, 'settings');
     res.json({ ok: true });

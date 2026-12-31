@@ -44,7 +44,7 @@ function centralStation(socket, now, reload, message) {
               : 'open';
     const left = paused ? c.remaining : c.until - Math.max(c.at, time);
     const clock = RH.clock(Math.ceil(Math.max(0, left) / 1000) * 1000);
-    const label = c.end ? c.end + ' / 6 엔드' : '경기 전체';
+    const label = c.end ? c.end + (c.game ? '엔드' : ' / 6 엔드') : '경기 전체';
     const status = {
       offline: '재연결 중 · 입력 잠금',
       ready: '시작 대기',
@@ -53,7 +53,7 @@ function centralStation(socket, now, reload, message) {
       closed: '점수 입력 마감',
       open: '점수 입력 · 남은 시간',
     };
-    const title = '중앙제어 · ' + RH.modes[c.mode] + ' · ' + label;
+    const title = '중앙제어 · ' + (c.game ? '다트 ' + c.game.target : RH.modes[c.mode]) + ' · ' + label;
     const value =
       next === 'waiting'
         ? Math.ceil((c.at - time) / 1000) + '초'
@@ -67,7 +67,7 @@ function centralStation(socket, now, reload, message) {
     timer.dataset.state = next;
     timer.firstElementChild.textContent = title;
     if (!activeGame) return;
-    const open = next === 'open';
+    const open = next === 'open' && !darts?.won;
     playedMs = c.used + (paused ? 0 : Math.max(0, Math.min(time, c.until) - c.at));
     resumedAt = open ? performance.now() : null;
     expired = !!closed;
@@ -106,17 +106,18 @@ function centralStation(socket, now, reload, message) {
     }
     byId('custom-panel').hidden = true;
     mode.querySelector('[value="' + c.mode + '"]').checked = true;
-    applySettings();
+    applySettings(c.game);
     allowance = 0;
     activeGame = true;
     startedAt = c.started;
     resumedAt = null;
     expired = false;
     scores = sheet.scores;
-    endIndex = c.end ? c.end - 1 : Math.min(scores.length, ends - 1);
     lastSheet = JSON.stringify(sheet);
     renderHistory();
+    endIndex = darts?.won ? scores.length - 1 : c.end ? c.end - 1 : Math.min(scores.length, ends - 1);
     renderCurrent(sheet.draft);
+    if (darts?.won) dartFeedback.show(darts, endIndex);
     tick();
     tickTimer = setInterval(tick, 100);
     showCamera();
@@ -146,7 +147,7 @@ function centralStation(socket, now, reload, message) {
     const c = window.centralGame;
     if (!c || !canEdit(endIndex + 1)) return;
     const draft =
-      scores.length === (c.end || ends)
+      darts?.won || scores.length === (c.end || ends)
         ? Array(shots).fill('')
         : [...current.querySelectorAll('input')].map((input) =>
             input.validity.valid ? input.value : input.defaultValue

@@ -1,5 +1,5 @@
-import { $, api, clock, icon, me, modes, num, page, select, socket, failure, confirmAction } from './ui.js';
-import { get, join, serverNow } from './dashboard.js';
+import { $, api, clock, esc, icon, me, modes, num, page, select, socket, failure, confirmAction } from './ui.js';
+import { get, join, serverNow, dartPresets, viewCentralRanking } from './dashboard.js';
 
 let refreshStore,
   renderLive,
@@ -70,6 +70,9 @@ async function change(action, config = {}) {
 
 function setup() {
   const numbers = allLanes();
+  const games = dartPresets();
+  const choices = { 3: '미니 · 3발 × 6엔드', 6: '정규 · 6발 × 6엔드', ranking: '랭킹 · 6발 × 6엔드' };
+  for (const game of games) choices[game.id] = game.name + ' · 다트 ' + game.target;
   const selected = new Set();
   let scope = 'all';
   page.innerHTML = `<form id="central" class="central-setup">
@@ -86,7 +89,7 @@ function setup() {
     </section>
     <section class="panel stack">
       <h2>경기 설정</h2>
-      ${select('mode', '경기 방식', { 3: '미니 · 3발 × 6엔드', 6: '정규 · 6발 × 6엔드', ranking: '랭킹 · 6발 × 6엔드' }, me.settings.mode)}
+      ${select('mode', '경기 방식', choices, me.settings.mode)}
       ${select('timing', '점수 입력 시간 적용', { game: '경기 전체', end: '엔드별' }, 'game')}
       <div class="two">
         <label>분<input name="minutes" type="number" inputmode="numeric" min="0" max="720" required value="3"></label>
@@ -102,7 +105,13 @@ function setup() {
   const form = $('#central');
   const boxes = [...form.querySelectorAll('[data-pick]')];
   const target = () => (scope === 'all' ? numbers : [...selected]);
+  const preset = () => games.find((g) => g.id === form.elements.mode.value);
   const toggle = () => {
+    if (preset()) {
+      $('#timing-help').textContent =
+        '다트는 중앙제어의 제한 시간을 사용합니다. 마감 전에 확인한 엔드만 점수에 반영됩니다.';
+      return;
+    }
     $('#timing-help').textContent =
       form.elements.timing.value === 'end'
         ? '각 엔드의 시간이 끝나면 점수가 잠깁니다. 다음 엔드는 중앙에서 시작합니다.'
@@ -110,6 +119,7 @@ function setup() {
   };
   toggle();
   form.elements.timing.onchange = toggle;
+  form.elements.mode.onchange = toggle;
   renderLive = () => {
     const list = target();
     const all = scope === 'all';
@@ -153,6 +163,7 @@ function setup() {
       scope,
       lanes: scope === 'all' ? [] : [...selected],
       mode: mode.value,
+      version: preset()?.version,
       timing: timing.value,
       seconds: limit,
     });
@@ -171,7 +182,7 @@ function controlRoom(c) {
     <section class="control-room">
       <div class="room-header"><span>${icon('radio')} 중앙제어 중</span><span>${scope} · ${numbers.length}개 사로</span></div>
       <div class="room-body">
-        <div><h2>${modes[c.mode]} · ${c.mode === '3' ? 3 : 6}발 × 6엔드</h2>
+        <div><h2>${c.game ? esc(c.game.name) + ' · 다트 ' + c.game.target : modes[c.mode] + ' · ' + (c.mode === '3' ? 3 : 6) + '발 × 6엔드'}</h2>
         <p>${end ? '엔드별' : '경기 전체'} 점수 입력 시간 ${duration(c.seconds * 1000)}</p></div>
         <div class="room-clock"><small id="window-label"></small><strong id="window-time"></strong></div>
       </div>
@@ -210,7 +221,7 @@ function controlRoom(c) {
     const left = ready ? c.seconds * 1000 : paused ? c.remaining : Math.max(0, c.until - Math.max(time, c.at));
     const step = ready ? 'ready' : paused ? 'paused' : time < c.at ? 'waiting' : left ? 'open' : 'closed';
     const current = end && !ready ? c.end + '엔드 · ' : '';
-    const next = step === 'closed' && c.end && c.end < 6;
+    const next = step === 'closed' && c.end && c.end < (c.game ? 9999 : 6);
     const clock = $('#window-time');
     clock.textContent = step === 'waiting' ? Math.ceil((c.at - time) / 1000) + '초' : duration(left);
     $('#window-track div').style.width = (100 * left) / (c.seconds * 1000) + '%';
@@ -249,7 +260,9 @@ function controlRoom(c) {
             ? next
               ? '이전 엔드의 점수는 잠긴 상태로 유지됩니다.'
               : '점수를 확인한 뒤 경기를 종료하세요.'
-            : '점수 입력과 수정은 제한 시간 안에만 가능합니다.';
+            : c.game
+              ? '마감 전에 확인한 엔드만 반영됩니다.'
+              : '점수 입력과 수정은 제한 시간 안에만 가능합니다.';
   };
   renderLive = () => {
     const query = $('#central-search')?.value.trim();
@@ -274,8 +287,19 @@ function controlRoom(c) {
               : '<span class="linked">연결됨</span>';
       }
       const score = entry ? entry.score + '점' : '—';
-      const progress = (entry?.confirmed || 0) + ' / 6';
-      if (row.children[2].textContent !== progress) row.children[2].textContent = progress;
+      const progress = c.game
+        ? entry?.done
+          ? '목표 달성'
+          : (entry?.confirmed || 0) + '엔드'
+        : (entry?.confirmed || 0) + ' / 6';
+      const cell = row.children[2];
+      const showEnds = c.mode === 'ranking' && !ready && link === 'linked' && occupied(n);
+      if (showEnds && !cell.querySelector('button')) {
+        cell.innerHTML = `<button type="button" data-ranking="${n}" aria-label="${n}번 사로 엔드별 점수"></button>`;
+      }
+      const label = showEnds ? cell.firstElementChild : cell;
+      const text = showEnds ? progress + ' 보기' : progress;
+      if (label.textContent !== text) label.textContent = text;
       if (row.lastElementChild.textContent !== score) row.lastElementChild.textContent = score;
     }
     tbody.lastElementChild.hidden = !query || numbers.includes(Number(query));
@@ -284,6 +308,7 @@ function controlRoom(c) {
   if ($('#central-search')) $('#central-search').oninput = renderLive;
   tbody.onclick = (event) => {
     if (event.target.dataset.open) join(Number(event.target.dataset.open));
+    if (event.target.dataset.ranking) viewCentralRanking(Number(event.target.dataset.ranking));
   };
   stop.onclick = () =>
     ready
