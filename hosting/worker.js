@@ -3,6 +3,8 @@ import { check, code, label, defaults, examples, changeGames, commandFor } from 
 import { demoStore, demoSeed, demoLogin, loginPage, checkDemoWrite } from '../server/shared.js';
 import { sinchon, storeSettings, occupiedLanes, maxLanes, validateLaneCount } from '../server/shared.js';
 import { live, lease } from './live.js';
+import { changeCentral, controlled, centralConflict, centralSheet } from '../server/central.js';
+import { centralScore, readSheet, readResults, saveSheet } from '../server/central.js';
 
 const encode = (text) => new TextEncoder().encode(text);
 const base64 = (bytes) =>
@@ -186,6 +188,8 @@ async function serve(req, env, assets) {
     body = await req.json();
     check(body && typeof body === 'object');
   }
+  // Judge a complete submission by server receipt, before database round trips.
+  const receivedAt = Date.now();
   if (post && (path === '/api/login' || path === '/api/demo'))
     return login(req, env, db, body, issue, path === '/api/demo');
   const sid = req.headers.get('X-Session') || url.searchParams.get('sid');
@@ -219,6 +223,7 @@ async function serve(req, env, assets) {
   const settings = user.settings ? JSON.parse(user.settings) : {};
   const permit = (...roles) => check(roles.includes(role), '권한이 없습니다.', 403);
   const method = req.method + ' ' + path.slice(5);
+  const c = settings.central;
   if (method === 'GET me')
     return json({
       role,
@@ -230,6 +235,11 @@ async function serve(req, env, assets) {
       maxLanes,
       demo: store === demoStore,
       settings,
+      sheet:
+        lane && controlled(c, lane) && c.started
+          ? centralSheet(c, (await one(readSheet, store, lane, c.started))?.sheet)
+          : undefined,
+      now: Date.now(),
       relay: false,
       iceServers: settings.camera && role !== 'staff' ? JSON.parse(env.ICE_SERVERS || '[]') : [],
     });
@@ -311,6 +321,59 @@ async function serve(req, env, assets) {
   if (method === 'GET staff') {
     permit('owner');
     return json(await all("SELECT name FROM accounts WHERE store=? AND role='staff'", store));
+  }
+  if (method === 'POST central') {
+    permit('owner');
+    const busy =
+      body.action === 'enable'
+        ? await all(
+            `SELECT lane FROM stations WHERE store=? AND seen>? AND
+        (json_extract(state,'$.status')<>'idle' OR (pending IS NOT NULL AND deadline>? AND result IS NULL))`,
+            store,
+            Date.now() - lease,
+            Date.now()
+          )
+        : [];
+    const next = changeCentral(
+      user,
+      body,
+      busy.map((r) => r.lane)
+    );
+    const result = await run(
+      'UPDATE stores SET settings=?,settingsRev=settingsRev+1 WHERE id=? AND settingsRev=?',
+      stringify(next),
+      store,
+      user.settingsRev
+    );
+    check(result.meta.changes, centralConflict, 409);
+    return ok();
+  }
+  if (method === 'GET central') {
+    permit('owner');
+    return json(c?.started ? await all(readResults, store, c.started) : []);
+  }
+  if (method === 'POST central-score') {
+    permit('lane');
+    check(typeof body.connection === 'string');
+    const saved = (await one(readSheet, store, lane, c?.started || 0))?.sheet ?? null;
+    const values = centralScore(user, body, saved, receivedAt);
+    const [written] = await batch([
+      q(
+        saveSheet(true) + ' RETURNING lane',
+        ...values,
+        store,
+        body.rev,
+        store,
+        lane,
+        sid,
+        body.connection,
+        Date.now() - lease,
+        saved
+      ),
+      q('UPDATE stores SET recordsRev=recordsRev+1 WHERE id=? AND changes()>0', store),
+    ]);
+    check(written.results.length, centralConflict, 409);
+    return ok();
   }
   if (method === 'POST settings') {
     permit('owner');

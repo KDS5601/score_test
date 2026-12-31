@@ -40,8 +40,10 @@ export function validateLaneCount(lanes) {
 }
 
 export function storeSettings(body, user) {
-  const { mode, language, ads, camera, seconds, lanes = user.lanes } = { ...JSON.parse(user.settings), ...body };
+  const saved = JSON.parse(user.settings);
+  const { mode, language, ads, camera, seconds, lanes = user.lanes } = { ...saved, ...body };
   validateLaneCount(lanes);
+  check(!saved.central || lanes === user.lanes, '중앙제어를 해제한 뒤 사로 수를 변경하세요.', 409);
   check(
     body.previousLanes === undefined || body.previousLanes === user.lanes,
     '다른 기기에서 사로 수를 변경했습니다. 매장 설정을 다시 열어 주세요.',
@@ -56,7 +58,9 @@ export function storeSettings(body, user) {
       seconds >= 5 &&
       seconds <= 600
   );
-  return { lanes, settings: { mode, language, ads, camera, seconds } };
+  const settings = { mode, language, ads, camera, seconds };
+  if (saved.central) settings.central = saved.central;
+  return { lanes, settings };
 }
 
 export const occupiedLanes =

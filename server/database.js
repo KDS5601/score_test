@@ -58,7 +58,10 @@ export async function database(dir) {
       score TEXT, maximum INTEGER, done INTEGER, PRIMARY KEY(store, lane, started)
     );
     CREATE INDEX IF NOT EXISTS recent ON matches(store,updated);
+    CREATE INDEX IF NOT EXISTS by_round ON matches(store,started);
   `);
+  if (!all('PRAGMA table_info(matches)').some((column) => column.name === 'sheet'))
+    db.exec('ALTER TABLE matches ADD COLUMN sheet TEXT');
   function atomic(fn) {
     db.exec('BEGIN IMMEDIATE');
     try {

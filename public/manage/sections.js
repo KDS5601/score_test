@@ -168,8 +168,9 @@ export function settings() {
   box.innerHTML = `<form class="panel stack">
     <div class="lane-count">
       <div><label for="lane-count">사로 수</label>
-      <p id="lane-hint">1개부터 ${me.maxLanes.toLocaleString('ko-KR')}개까지 설정할 수 있습니다. 사로 수를 줄이려면 제외할 사로에서 먼저 로그아웃하세요.</p></div>
-      <div class="count-input"><input id="lane-count" name="lanes" type="number" inputmode="numeric"
+      <p id="lane-hint">1개부터 ${me.maxLanes.toLocaleString('ko-KR')}개까지 설정할 수 있습니다. 사로 수를 줄이려면 제외할 사로에서 먼저 로그아웃하세요.</p>
+      <p id="central-hint" ${s.central ? '' : 'hidden'}>중앙제어를 해제한 뒤 사로 수를 변경할 수 있습니다.</p></div>
+      <div class="count-input"><input id="lane-count" name="lanes" type="number" inputmode="numeric" ${s.central ? 'readonly' : ''}
         required min="1" max="${me.maxLanes}" step="1" value="${me.lanes}" aria-describedby="lane-hint"><span>개</span></div>
     </div>
     <hr>
@@ -330,7 +331,11 @@ export async function records() {
       .map((m) =>
         row(
           num(m.lane) + '번 · ' + esc(m.title),
-          date.format(m.updated) + ' · ' + clock(m.elapsed) + ' · ' + (m.done ? '완료' : '중도 종료'),
+          date.format(m.updated) +
+            ' · ' +
+            clock(m.elapsed) +
+            ' · ' +
+            (m.done ? '완료' : m.sheet ? '일부 입력' : '중도 종료'),
           `<strong>${esc(m.score)} / ${m.maximum}점</strong>`,
           0
         )

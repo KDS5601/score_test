@@ -111,6 +111,7 @@ function syncClock() {
 }
 
 function saveGame() {
+  if (window.centralGame) return;
   const draft = [...current.querySelectorAll('input')].map(input => input.value);
   if (!startedAt || (previousGame && !scores.length && draft.every(value => value === ''))) return;
   previousGame = { shots, ranking: ranking.checked, scores: scores.map(row => [...row]), draft, startedAt, allowance, playedMs: elapsedMs() };
@@ -317,7 +318,8 @@ function historyInput(end, shot) {
       if (input.reportValidity()) input.blur();
     }
   });
-  input.addEventListener('blur', () => {
+  function commitEdit() {
+    if (window.centralGame && !window.centralGame.canEdit(end + 1)) return resetToSaved();
     if (!input.validity.valid) return;
     if (input.value === '') input.value = input.defaultValue = '0';
     if (input.value === String(scores[end][shot])) return;
@@ -326,6 +328,11 @@ function historyInput(end, shot) {
     if (end === endIndex) renderCurrent();
     else updateTotal();
     if (scores.length === ends) { saveGame(); window.recordMatch?.(); }
+  }
+  input.addEventListener('blur', commitEdit);
+  // In a timed end, do not wait for the field to lose focus to send an edit.
+  if (window.centralGame) input.addEventListener('input', event => {
+    if (!event.isComposing && input.value) commitEdit();
   });
   return input;
 }
@@ -430,9 +437,12 @@ function updateControls() {
   stop.disabled = !startedAt;
   updateCameraPanel();
   restore.disabled = paused || !previousGame || (activeGame && scores.length === ends);
-  for (const field of historyTable.querySelectorAll('input, button')) field.disabled = paused || expired;
+  const controlledEnd = window.centralGame?.end;
+  for (const field of historyTable.querySelectorAll('input, button')) {
+    field.disabled = paused || expired || (!!controlledEnd && Number(field.dataset.end) !== controlledEnd);
+  }
   mode.disabled = activeGame;
-  const canEnterScore = activeGame && !paused && scores.length < ends;
+  const canEnterScore = activeGame && !paused && scores.length < (controlledEnd || ends);
   [...historyTable.tBodies[0]?.rows ?? []].forEach((row, index) => {
     row.classList.toggle('current-end', activeGame && index === endIndex && scores.length < ends);
   });
@@ -449,7 +459,7 @@ function updateControls() {
 // A delayed timer callback in a background tab must not allow late edits.
 for (const table of [current, historyTable]) {
   table.addEventListener('beforeinput', event => {
-    if (remainingMs() <= 0) {
+    if (remainingMs() <= 0 || (window.centralGame && !window.centralGame.canEdit(Number(event.target.dataset.end)))) {
       event.preventDefault();
       displayTimes();
     }
@@ -662,6 +672,7 @@ current.addEventListener('keydown', event => {
 byId('end-form').addEventListener('submit', event => {
   event.preventDefault();
   if (remainingMs() <= 0) displayTimes();
+  if (window.centralGame && !window.centralGame.canEdit(endIndex + 1)) return;
   if (confirmEnd.disabled) return;
   const invalidEdit = historyTable.querySelector('input:invalid');
   if (invalidEdit) {
@@ -670,7 +681,7 @@ byId('end-form').addEventListener('submit', event => {
   }
   scores.push([...current.querySelectorAll('input')].map(input => input.value || '0'));
   renderHistory();
-  if (scores.length === ends) {
+  if (scores.length === (window.centralGame?.end || ends)) {
     // Lock score entry but keep the match clock running until PAUSE or STOP.
     renderCurrent();
     saveGame();

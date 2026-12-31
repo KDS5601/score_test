@@ -8,6 +8,7 @@ test('hosted HTTP transport enforces login, guards commands, handles duplicate l
   const db = new DatabaseSync(':memory:');
   t.after(() => db.close());
   db.exec(readFileSync('hosting/drizzle/0000_stores.sql', 'utf8'));
+  db.exec(readFileSync('hosting/drizzle/0001_central.sql', 'utf8'));
   const pw = crypto.randomUUID();
   const env = {
     INITIAL_ACCOUNTS: JSON.stringify(
@@ -101,6 +102,80 @@ test('hosted HTTP transport enforces login, guards commands, handles duplicate l
   await live(lane, 'poll', { state });
   const first = (await live(staff, 'poll')).states[0];
   const request = { ...first, action: 'start', minutes: 0 };
+  await t.test(
+    'server time gates central edits, per-end history, revisions and non-central controls',
+    async (t) => {
+      t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+      const control = (body) => call('api/central', owner, body);
+      const profile = async () => await (await call('api/me', lane)).json();
+      const game = async () => (await profile()).settings.central;
+      const enable = { action: 'enable', scope: 'selected', lanes: [1], timing: 'end', seconds: 4, mode: '3' };
+      for (const bad of [
+        { seconds: 0 },
+        { seconds: 43201 },
+        { mode: 'bad' },
+        { lanes: [] },
+        { lanes: [1, 1] },
+        { lanes: [11] },
+      ])
+        assert.equal((await control({ ...enable, ...bad })).status, 400);
+      assert.equal((await call('api/central', staff, enable)).status, 403);
+      assert.equal((await call('api/central', lane, enable)).status, 403);
+      assert.equal((await control(enable)).status, 200);
+      const ready = await game();
+      assert.equal(ready.phase, 'ready');
+      assert.ok((await live(staff, 'control', { request })).error);
+      assert.ok((await live(owner, 'control', { request })).error);
+      assert.equal((await call('api/settings', owner, { lanes: 9 })).status, 409);
+      assert.equal((await call('api/settings', owner, { central: null })).status, 200);
+      assert.deepEqual(await game(), ready);
+      assert.equal((await control({ action: 'start', rev: ready.rev })).status, 200);
+      const firstEnd = await game();
+      assert.equal((await control({ action: 'release', rev: ready.rev })).status, 409);
+      const post = (c, edits = {}) =>
+        call('api/central-score', lane, {
+          connection: lane.connection,
+          rev: c.rev,
+          scores: [],
+          draft: ['X', '8', ''],
+          ...edits,
+        });
+      assert.equal((await post(firstEnd)).status, 409);
+      t.mock.timers.tick(3000);
+      assert.equal((await post(firstEnd, { connection: crypto.randomUUID() })).status, 409);
+      assert.equal((await post(firstEnd, { draft: ['11', '', ''] })).status, 400);
+      assert.equal((await post(firstEnd)).status, 200);
+      assert.equal((await live(owner, 'poll')).revisions.records, 1);
+      const results = async () => (await call('api/central', owner)).json();
+      assert.equal((await results())[0].score, '18');
+      assert.deepEqual((await profile()).sheet.draft, ['X', '8', '']);
+      t.mock.timers.tick(1000);
+      assert.equal((await control({ action: 'pause', rev: firstEnd.rev })).status, 200);
+      const paused = await game();
+      assert.equal(paused.remaining, 3000);
+      assert.equal((await post(firstEnd)).status, 409);
+      assert.equal((await post(paused)).status, 409);
+      assert.equal((await control({ action: 'resume', rev: paused.rev })).status, 200);
+      const resumed = await game();
+      t.mock.timers.tick(5999);
+      assert.equal((await post(resumed, { draft: ['X', '9', ''] })).status, 200);
+      t.mock.timers.tick(1);
+      assert.equal((await post(resumed)).status, 409);
+      assert.equal((await results())[0].score, '19');
+      assert.equal((await control({ action: 'next', rev: resumed.rev })).status, 200);
+      const second = await game();
+      assert.deepEqual((await profile()).sheet.scores, [['X', '9', '0']]);
+      t.mock.timers.tick(3000);
+      assert.equal((await post(second, { scores: [['X', 'X', '0']] })).status, 409);
+      assert.equal((await post(second, { scores: [['X', '9', '0']] })).status, 200);
+      assert.equal((await results())[0].score, '37');
+      assert.equal((await control({ action: 'stop', rev: second.rev })).status, 200);
+      assert.equal((await control({ action: 'release', rev: (await game()).rev })).status, 200);
+      assert.equal(await game(), undefined);
+      await live(lane, 'result', { result: { ...state, started: firstEnd.started, score: '999', done: true } });
+      assert.equal((await (await call('api/records', owner)).json()).records[0].score, '37');
+    }
+  );
   await t.test('create and resize stores up to 1024 lanes and operate the last lane', async () => {
     const master = await login('master');
     const shop = { id: 'large', name: '대형 매장', ownerPassword: pw + 'a', lanePassword: pw + 'b' };
@@ -204,7 +279,7 @@ test('hosted HTTP transport enforces login, guards commands, handles duplicate l
   assert.ok((await live(owner, 'control', { request })).error);
   assert.equal((await live(owner, 'poll')).states[0].status, 'playing');
   await live(lane, 'result', { result: { ...state, started: Date.now(), score: '123', done: true } });
-  assert.equal((await (await call('api/records', staff)).json()).records[0].score, '123');
+  assert.ok((await (await call('api/records', staff)).json()).records.some((r) => r.score === '123'));
   await call('api/account', owner, { name: 'staff', remove: true });
   assert.equal((await call('api/me', staff)).status, 401);
   await live(lane, 'leave');

@@ -23,6 +23,9 @@ if (RH.station)
     };
     let access = read('access', 'free');
     let serverOffset = 0;
+    const now = () => Date.now() + serverOffset;
+    const central = centralStation(socket, now, refreshProfile, message);
+    let reloadNumber = 0;
     let retry;
     socket.on('clock', (time) => {
       serverOffset = time - Date.now();
@@ -49,6 +52,7 @@ if (RH.station)
     sharing.onclick = () => link.close();
     label.onclick = () => info.showModal();
     byId('leave').onclick = () => {
+      if (window.centralGame?.started) return message('중앙에서 경기를 종료한 뒤 로그아웃하세요.');
       if (!activeGame || confirm('현재 경기를 종료하고 로그아웃할까요?')) {
         if (activeGame) stop.click();
         RH.logout().catch((error) => message(error.message));
@@ -65,17 +69,24 @@ if (RH.station)
     }
     function badge(error) {
       const status = error || (socket.connected ? '연결됨' : '재연결 중');
-      label.textContent = RH.station.split('.')[1] + '번 사대 · ' + RH.access[access] + ' · ' + status;
+      label.textContent =
+        RH.station.split('.')[1] +
+        '번 사대 · ' +
+        (window.centralGame ? '중앙제어' : RH.access[access]) +
+        ' · ' +
+        status;
       byId('device-status').textContent = status;
       label.classList.toggle('down', !socket.connected);
       byId('station').hidden = false;
     }
     function gate() {
-      root.dataset.access = access;
+      const effective = !me ? 'loading' : window.centralGame ? 'central' : access;
+      root.dataset.access = effective;
       for (const part of document.querySelectorAll('.controls,.start-panel,#custom-panel,#camera-toggle'))
-        part.inert = access !== 'free';
-      byId('station-lock').hidden = access !== 'locked';
-      root.inert = access === 'locked';
+        part.inert = effective !== 'free';
+      byId('leave').disabled = !!window.centralGame?.started;
+      byId('station-lock').hidden = effective !== 'locked';
+      root.inert = !me || effective === 'locked';
       badge();
     }
     function select(value, game) {
@@ -89,18 +100,45 @@ if (RH.station)
       window.i18n.setLocale(me.settings.language);
       configureBoard();
     }
-    async function reload() {
+    async function refreshProfile() {
+      const ticket = ++reloadNumber;
+      const sent = Date.now();
+      let user;
+      try {
+        user = await RH.api('me');
+      } catch (error) {
+        if (ticket !== reloadNumber) return;
+        message(error.message);
+        if (socket.connected) {
+          socket.disconnect();
+          retry = setTimeout(() => socket.connect(), 3000);
+        }
+        return;
+      }
+      if (ticket !== reloadNumber || !socket.connected) return;
+      serverOffset = user.now - (Date.now() + sent) / 2;
       const previous = me;
-      me = await RH.api('me');
+      me = user;
+      const c = me.settings.central;
+      const wasCentral = !!window.centralGame;
+      central.apply(c && (c.scope === 'all' || c.lanes.includes(me.lane)) ? c : null, me.sheet);
+      gate();
       byId('device-name').textContent = me.branch + ' · ' + me.lane + '번 사대';
       if (
+        wasCentral ||
         !previous ||
         previous.settings.mode !== me.settings.mode ||
         previous.settings.language !== me.settings.language
       )
         defaults();
-      if (previous) window.idleSlides.refresh();
+      if (
+        previous &&
+        (previous.settings.ads !== me.settings.ads || previous.settings.seconds !== me.settings.seconds)
+      )
+        window.idleSlides.refresh();
       if (!me.settings.camera) link.close();
+      publish(true);
+      flush();
     }
     function state() {
       const mode = root.dataset.mode;
@@ -112,6 +150,7 @@ if (RH.station)
         status: !activeGame ? 'idle' : resumedAt === null ? 'paused' : 'playing',
         mode,
         access,
+        central: window.centralGame?.rev,
         allowance,
         title: mode === 'custom' ? byId('custom-title').textContent : RH.modes[mode],
         score: byId('total-value').textContent,
@@ -124,7 +163,7 @@ if (RH.station)
         offset: Math.max(0, scores.length - 100),
         started: startedAt,
         language: window.i18n.locale,
-        restore: !!previousGame,
+        restore: !!previousGame && !window.centralGame,
         camera: !!video.srcObject?.active,
         slides: !byId('slides').hidden,
       };
@@ -132,6 +171,7 @@ if (RH.station)
     function publish(force = false) {
       queued = false;
       if (!socket.connected || !me) return;
+      central.capture();
       const value = state();
       const text = JSON.stringify(value);
       if (!force && last === text) return;
@@ -150,7 +190,7 @@ if (RH.station)
     };
     let saving = false;
     async function flush() {
-      if (saving || !socket.connected || !results.length) return;
+      if (saving || !socket.connected || !results.length || window.centralGame) return;
       saving = true;
       const entry = results[0];
       try {
@@ -165,7 +205,7 @@ if (RH.station)
       if (results.length) setTimeout(flush, 1000);
     }
     window.recordMatch = () => {
-      if (!startedAt) return;
+      if (!startedAt || window.centralGame) return;
       const { started, mode, title, maximum, score, done } = state();
       const record = { started, mode, title, maximum, score, done, elapsed: Math.floor(elapsedMs()) };
       const index = results.findIndex((m) => m.started === started);
@@ -263,6 +303,7 @@ if (RH.station)
       return '';
     }
     socket.on('control', (cmd, ack) => {
+      if (window.centralGame || !me) return ack({ error: '중앙제어 상태를 확인하세요.' });
       publish();
       if (cmd.revision !== revision || (cmd.action === 'edit' && cmd.version !== version))
         return ack({ error: '사대 상태가 변경되었습니다.' });
@@ -277,27 +318,20 @@ if (RH.station)
       }
     });
     socket.on('changed', (topic) => {
-      if (topic === 'settings') reload().catch((e) => message(e.message));
+      if (topic === 'settings') refreshProfile();
       if (topic === 'slides') window.idleSlides.refresh();
       if (topic === 'games') customMenu.refresh();
     });
-    socket.on('connect', async () => {
+    socket.on('connect', () => {
       clearTimeout(retry);
       gate();
-      try {
-        await reload();
-      } catch (error) {
-        message(error.message);
-        if (socket.connected) {
-          socket.disconnect();
-          retry = setTimeout(() => socket.connect(), 3000);
-        }
-        return;
-      }
-      publish(true);
-      flush();
+      refreshProfile();
     });
-    socket.on('disconnect', () => badge());
+    socket.on('disconnect', () => {
+      reloadNumber++;
+      central.suspend();
+      badge();
+    });
     socket.on('connect_error', (e) => {
       if (!socket.active) {
         badge(e.message);

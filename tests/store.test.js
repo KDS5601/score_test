@@ -159,6 +159,44 @@ test(
     assert.equal(results.ranking.length, 1);
     assert.equal(results.ranking[0].score, '24');
     assert.equal((await (await request('records', b)).json()).records.length, 0);
+    await t.test('only the store owner controls reserved lanes and the connected lane can score', async (t) => {
+      t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+      const central = (body) => request('central', a, body);
+      const profile = async (user) => (await (await request('me', user)).json()).settings.central;
+      const setup = { action: 'enable', scope: 'all', mode: '3', timing: 'game', seconds: 5 };
+      assert.equal((await request('central', staff, setup)).status, 403);
+      assert.equal((await request('central', lane, setup)).status, 403);
+      assert.equal((await central(setup)).status, 200);
+      const ready = await profile(lane);
+      assert.equal(await profile(b), undefined);
+      assert.equal((await request('central', staff)).status, 403);
+      assert.match((await issue(employee, {})).error, /중앙제어/);
+      assert.match((await issue(manager, { action: 'edit', value: '9', row: 0, shot: 0 })).error, /중앙제어/);
+      assert.equal((await central({ action: 'start', rev: ready.rev })).status, 200);
+      const round = await profile(a);
+      const submit = (data) =>
+        request('central-score', lane, {
+          connection: screen.id,
+          rev: round.rev,
+          scores: [],
+          draft: ['9', 'X', ''],
+          ...data,
+        });
+      assert.equal((await submit()).status, 409);
+      t.mock.timers.tick(3000);
+      assert.equal((await submit({ connection: manager.id })).status, 403);
+      assert.equal((await submit()).status, 200);
+      const scores = async () => (await request('central', a)).json();
+      assert.equal((await scores())[0].score, '19');
+      assert.equal((await submit({ scores: [['9', 'X', '8']] })).status, 200);
+      t.mock.timers.tick(5000);
+      assert.equal((await submit({ scores: [['9', 'X', '9']] })).status, 409);
+      assert.equal((await scores())[0].score, '46');
+      assert.ok((await screen.timeout(2000).emitWithAck('result', { ...match, started: round.started })).error);
+      assert.equal((await central({ action: 'stop', rev: round.rev })).status, 200);
+      assert.equal((await central({ action: 'release', rev: (await profile(a)).rev })).status, 200);
+      assert.equal(await profile(lane), undefined);
+    });
     const revoked = once(employee, 'revoked');
     await request('account', a, { name, remove: true });
     await revoked;

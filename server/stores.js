@@ -1,6 +1,16 @@
 import multer from 'multer';
 import { code, label, check, changeGames, demoStore, storeSettings, occupiedLanes, maxLanes } from './shared.js';
 import { permit } from './auth.js';
+import {
+  changeCentral,
+  controlled,
+  centralConflict,
+  centralSheet,
+  centralScore,
+  readSheet,
+  readResults,
+  saveSheet,
+} from './central.js';
 
 export function stores(app, data, live) {
   const { get, run, all, hash, atomic } = data;
@@ -12,6 +22,11 @@ export function stores(app, data, live) {
   app.get('/api/me', (req, res) => {
     const { name, role, store, branch, lane, lanes, settings } = req.user;
     const configuration = settings ? JSON.parse(settings) : {};
+    const c = configuration.central;
+    const sheet =
+      lane && controlled(c, lane) && c.started
+        ? centralSheet(c, get(readSheet, store, lane, c.started)?.sheet)
+        : undefined;
     const iceServers = configuration.camera && role !== 'staff' ? live.iceServers : [];
     res.json({
       name,
@@ -23,6 +38,8 @@ export function stores(app, data, live) {
       maxLanes,
       demo: store === demoStore,
       settings: configuration,
+      sheet,
+      now: Date.now(),
       iceServers,
     });
   });
@@ -76,6 +93,26 @@ export function stores(app, data, live) {
       }
     }
     live.invalidate();
+    res.json({ ok: true });
+  });
+  app.post('/api/central', owner, (req, res) => {
+    const { store } = req.user;
+    const settings = changeCentral(req.user, req.body, live.busy(store));
+    run('UPDATE stores SET settings=? WHERE id=?', JSON.stringify(settings), store);
+    notify(store, 'settings');
+    res.json({ ok: true });
+  });
+  app.get('/api/central', owner, (req, res) => {
+    const c = JSON.parse(req.user.settings).central;
+    res.json(c?.started ? all(readResults, req.user.store, c.started) : []);
+  });
+  app.post('/api/central-score', permit('lane'), (req, res) => {
+    const { store, lane, settings } = req.user;
+    check(live.owns(req.user, req.body.connection), '현재 연결된 사로에서만 입력하세요.', 403);
+    const saved = get(readSheet, store, lane, JSON.parse(settings).central?.started || 0)?.sheet ?? null;
+    const values = centralScore(req.user, req.body, saved);
+    check(run(saveSheet(), ...values, store, req.body.rev, saved).changes, centralConflict, 409);
+    notify(store, 'records');
     res.json({ ok: true });
   });
   app.post('/api/settings', owner, (req, res) => {
